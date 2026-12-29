@@ -77,10 +77,10 @@ def asks_for_explanation(question):
 
 
 class FinanceChat:
-    def __init__(self, adapter=ADAPTER):
+    def __init__(self, adapter=ADAPTER, model_id=MODEL):
         from mlx_lm import load
 
-        self.model, self.tokenizer = load(MODEL, adapter_path=str(adapter) if adapter else None)
+        self.model, self.tokenizer = load(model_id, adapter_path=str(adapter) if adapter else None)
 
     def generate(self, messages, max_tokens):
         from mlx_lm import generate
@@ -116,7 +116,21 @@ class FinanceChat:
         except (ValueError, TypeError, KeyError):
             return None
 
-    def answer(self, question, projection=None):
+    def explain_tracker(self, question, report):
+        evidence = {key: report[key] for key in ("invested", "value", "nav_date", "note") if key in report}
+        if report.get("xirr") is not None:
+            evidence["annualized_xirr_percent"] = round(report["xirr"] * 100, 2)
+        response = self.generate([
+            {"role": "system", "content": SYSTEM + " Explain this personal SIP tracker result in two "
+             "short sentences. The app displays the exact figures. XIRR is annualized, and does not "
+             "predict future returns. If a combined value is missing, explain why. Do not give a forecast."},
+            {"role": "user", "content": json.dumps({"question": question, "tracker": evidence})},
+        ], 140)
+        if not response:
+            raise RuntimeError("Empty tracker explanation.")
+        return response
+
+    def answer(self, question, projection=None, recent_chat=()):
         messages = messages_for(question)
         if projection is not None:
             messages[0]["content"] += (
@@ -130,6 +144,19 @@ class FinanceChat:
                 "\n\nIf asked for a SIP projection without calculator results, ask for "
                 "any missing inputs or direct the user to the calculator. Do not estimate it yourself."
             )
+        if recent_chat:
+            messages[0]["content"] += (
+                "\n\nUse earlier turns to resolve references in the current question. "
+                "Earlier replies can be mistaken. Use the current question and supplied tool results "
+                "for numbers, and say when a fresh calculation or data is needed."
+            )
+            history = []
+            for turn in recent_chat:
+                history.extend([
+                    {"role": "user", "content": turn["question"]},
+                    {"role": "assistant", "content": turn["reply"]},
+                ])
+            messages[1:1] = history
         answer = self.generate(messages, 320)
         if not answer:
             raise RuntimeError("The model returned an empty answer.")

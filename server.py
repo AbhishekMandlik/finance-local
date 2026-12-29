@@ -3,15 +3,17 @@ import json
 import os
 import re
 import threading
+from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from ambiguity_rules import OTHER, UNDECIDED
 from bond_calculator import calculate_bond
 from candidates import SIP, extract, required_guard
-from engine import execute, parse
-from finance_chat import FinanceChat, asks_for_explanation, projection_inputs
+from engine import MODEL, execute, parse
+from finance_chat import ADAPTER as ANSWER_ADAPTER, FinanceChat, asks_for_explanation, projection_inputs
 from routing_v2 import Selector, route as route_question
+import sip_tracker
 from stock_research import FIELDS as STOCK_FIELDS, analyze as analyze_stock, from_question
 
 ROOT = Path(__file__).resolve().parent
@@ -19,27 +21,102 @@ os.environ.setdefault("HF_HOME", str(ROOT / ".cache"))
 PORT = int(os.environ.get("FINANCE_PORT", "8775"))
 ADAPTER = ROOT / "candidate-adapters"
 ROUTER = os.environ.get("FINANCE_ROUTER", "parser")
+CHAT_MODEL = os.environ.get("FINANCE_CHAT_MODEL", MODEL)
+CHAT_ADAPTER = ANSWER_ADAPTER if CHAT_MODEL == MODEL and os.environ.get("FINANCE_CHAT_TUNED", "0") == "1" else None
 NON_MONTHLY = re.compile(r"\b(?:per week|every week|per day|every day|per quarter|every quarter|fortnightly|biweekly)\b", re.I)
 UNSET_CONTRIBUTION = re.compile(
     r"\b(?:mine is not set yet|can['’]t tell what my own monthly amount will be)\b", re.I
 )
 LOCK = threading.Lock()
+FEEDBACK_LOCK = threading.Lock()
+FEEDBACK_PATH = ROOT / "artifacts" / "bad-answers.jsonl"
+
+
+def save_feedback(payload):
+    if not isinstance(payload, dict) or not isinstance(payload.get("turn"), dict):
+        raise ValueError("Expected a feedback turn.")
+    turn = payload["turn"]
+    recent = payload.get("recent_chat")
+    if (
+        turn.get("endpoint") not in ("ask", "sip", "stock", "bond")
+        or not isinstance(turn.get("request"), dict)
+        or not isinstance(turn.get("steps"), list) or not 1 <= len(turn["steps"]) <= 4
+        or not isinstance(turn.get("displayed_reply"), str)
+        or not isinstance(recent, list) or len(recent) > 4
+    ):
+        raise ValueError("Invalid feedback.")
+    record = {
+        "saved_at": datetime.now(timezone.utc).isoformat(),
+        "recent_chat": recent, "turn": turn, "category": None,
+        "settings": {"chat_model": CHAT_MODEL, "answer_adapter": CHAT_ADAPTER is not None, "sip_router": ROUTER},
+    }
+    with FEEDBACK_LOCK:
+        FEEDBACK_PATH.parent.mkdir(exist_ok=True)
+        with FEEDBACK_PATH.open("a", encoding="utf-8") as log:
+            log.write(json.dumps(record, ensure_ascii=False) + "\n")
+
 router = None
 chat = None
 
 
-def explain(question, tool_only=False, check_tool=True):
+def explain(question, tool_only=False, check_tool=True, recent_chat=()):
     global chat
     with LOCK:
         candidates = projection_inputs(question) if check_tool else None
         if tool_only and candidates is None:
             return None
         if chat is None:
-            chat = FinanceChat()
+            chat = FinanceChat(adapter=CHAT_ADAPTER, model_id=CHAT_MODEL)
         projection = chat.try_projection(question, candidates) if candidates is not None else None
         if tool_only and projection is None:
             return None
-        return chat.answer(question, projection)
+        return chat.answer(question, projection, recent_chat=recent_chat)
+
+
+TRACKER_QUESTION = re.compile(
+    r"\b(?:how (?:are|is) my (?:sips?|mutual funds?|portfolio)|"
+    r"(?:show|review|check|track|summarize) (?:me )?my (?:sips?|mutual funds?|portfolio)|"
+    r"my (?:sip|portfolio) (?:performance|tracker|returns|xirr|holdings)|"
+    r"(?:xirr|value|returns?) (?:of|on) my (?:sips?|mutual funds?|portfolio))\b", re.I,
+)
+
+
+def tracker_answer(question):
+    global chat
+    result = sip_tracker.report()
+    result.pop("transactions")
+    if not result["schemes"]:
+        result["message"] = "Add or import your SIP contributions in the tracker first."
+        return result
+    try:
+        with LOCK:
+            if chat is None:
+                chat = FinanceChat(adapter=CHAT_ADAPTER, model_id=CHAT_MODEL)
+            result["message"] = chat.explain_tracker(question, result)
+    except (RuntimeError, OSError, ImportError, ValueError):
+        result["message"] = "The tracker calculated the results. The local explanation is unavailable."
+    if result.get("message") and "unavailable" not in result["message"]:
+        result["explained_by_model"] = True
+    return result
+
+
+def handle_tracker(payload):
+    if not isinstance(payload, dict):
+        raise ValueError("Expected a tracker request.")
+    operation = payload.get("operation")
+    if operation == "demo":
+        return sip_tracker.report(demo=True)
+    if operation in ("view", "refresh"):
+        return sip_tracker.report(refresh=operation == "refresh")
+    if operation in ("add", "import"):
+        rows = ([sip_tracker.transaction(payload.get("transaction"))] if operation == "add"
+                else sip_tracker.parse_csv(payload.get("csv")))
+        count = sip_tracker.record(rows)
+        return {"saved": count, "duplicates": len(rows) - count}
+    if operation == "delete":
+        sip_tracker.delete_purchase(payload.get("id"))
+        return {"deleted": True}
+    raise ValueError("Unknown tracker operation.")
 
 
 def amount_sources(question, amounts):
@@ -107,16 +184,33 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         global router
         host = self.headers.get("Host")
-        if (self.path not in ("/api/sip", "/api/ask", "/api/confirm", "/api/stock", "/api/bond")
+        if (self.path not in ("/api/sip", "/api/ask", "/api/confirm", "/api/stock", "/api/bond", "/api/feedback", "/api/tracker")
                 or host not in {f"127.0.0.1:{PORT}", f"localhost:{PORT}"}
                 or self.headers.get("Origin") not in {None, f"http://{host}"}):
             self.deliver(403, {"error": "This endpoint accepts localhost requests only."})
             return
         try:
             size = int(self.headers.get("Content-Length", "0"))
-            if not 0 < size <= 8192 or self.headers.get_content_type() != "application/json":
+            limit = {"/api/feedback": 98_304, "/api/ask": 98_304, "/api/tracker": 1_048_576}.get(self.path, 8192)
+            if not 0 < size <= limit or self.headers.get_content_type() != "application/json":
                 raise ValueError("Invalid request size or format.")
             payload = json.loads(self.rfile.read(size))
+            if self.path == "/api/feedback":
+                try:
+                    save_feedback(payload)
+                except OSError:
+                    self.deliver(503, {"error": "Could not save feedback locally."})
+                    return
+                self.deliver(201, {"saved": True})
+                return
+            if self.path == "/api/tracker":
+                try:
+                    self.deliver(200, handle_tracker(payload))
+                except ValueError as error:
+                    self.deliver(422, {"error": str(error)})
+                except (OSError, sip_tracker.sqlite3.Error):
+                    self.deliver(503, {"error": "The local tracker database is unavailable."})
+                return
             if self.path == "/api/bond":
                 if not isinstance(payload, dict):
                     raise ValueError("Expected bond parameters.")
@@ -133,12 +227,24 @@ class Handler(BaseHTTPRequestHandler):
                 question = payload["question"]
                 if not isinstance(question, str) or not 1 <= len(question.strip()) <= 1200:
                     raise ValueError("Enter a question of up to 1,200 characters.")
+                recent_chat = payload.get("recent_chat", [])
+                if not isinstance(recent_chat, list) or len(recent_chat) > 4 or any(
+                    not isinstance(turn, dict)
+                    or not isinstance(turn.get("question"), str)
+                    or not isinstance(turn.get("reply"), str)
+                    or len(turn["question"]) > 1200 or len(turn["reply"]) > 2500
+                    for turn in recent_chat
+                ):
+                    raise ValueError("Invalid recent chat.")
+                if TRACKER_QUESTION.search(question):
+                    self.deliver(200, tracker_answer(question))
+                    return
                 metrics = from_question(question)
                 if len(metrics) >= 2 and re.search(r"\b(?:stock|share|p/e|eps|roce|promoter)\b", question, re.I):
                     self.deliver(200, analyze_stock(metrics))
                     return
                 if asks_for_explanation(question):
-                    self.deliver(200, explain(question))
+                    self.deliver(200, explain(question, recent_chat=recent_chat))
                     return
                 if NON_MONTHLY.search(question):
                     self.deliver(200, {"action": "outside", "message": "Please use a monthly SIP contribution."})
@@ -149,7 +255,7 @@ class Handler(BaseHTTPRequestHandler):
                     self.deliver(200, review)
                     return
                 try:
-                    tool_answer = explain(question, tool_only=True)
+                    tool_answer = explain(question, tool_only=True, recent_chat=recent_chat)
                 except (RuntimeError, OSError, ImportError, ValueError):
                     tool_answer = None
                 if tool_answer:
@@ -175,7 +281,7 @@ class Handler(BaseHTTPRequestHandler):
                     missing = ", ".join(prompts[key] for key in route["missing"])
                     self.deliver(200, {"action": "clarify", "message": f"Please specify one value for: {missing}."})
                     return
-                self.deliver(200, explain(question, check_tool=False))
+                self.deliver(200, explain(question, check_tool=False, recent_chat=recent_chat))
                 return
             self.deliver(200, execute(route))
         except (ValueError, KeyError, TypeError):

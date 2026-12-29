@@ -7,7 +7,7 @@ main{width:min(1050px,calc(100% - 32px));margin:48px auto}
 header{background:#183d34;color:#f5faf5;padding:clamp(20px,5vw,48px);border-radius:22px;margin-bottom:16px}
 h1{margin:0;font:clamp(36px,7vw,64px)/1.06 Georgia,serif} h2{margin:0 0 12px;font-size:20px}
 header p{margin:12px 0 0;color:#cee4d7}.grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}
-section{background:white;border:1px solid #d2dfd6;border-radius:16px;padding:23px}.output,.stock{margin-top:16px}.stock-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:8px 14px}.stock summary{cursor:pointer;font-weight:650}.stock-fields label{font-size:14px}.stock-actions{display:flex;flex-wrap:wrap;gap:8px}.answer{white-space:pre-wrap}
+section{background:white;border:1px solid #d2dfd6;border-radius:16px;padding:23px}.output,.stock{margin-top:16px}.stock-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:8px 14px}.stock summary{cursor:pointer;font-weight:650}.stock-fields label{font-size:14px}.stock-actions{display:flex;flex-wrap:wrap;gap:8px}.answer{white-space:pre-wrap}.source-line{font-size:.86rem;color:#41584e}.tracker-table{overflow:auto}.tracker-table table{width:100%;border-collapse:collapse;font-size:.9rem}.tracker-table th,.tracker-table td{text-align:left;padding:8px;border-bottom:1px solid #d2dfd6;white-space:nowrap}.tracker-tools{margin:12px 0;display:flex;flex-wrap:wrap;gap:8px}.tracker-output{margin-top:16px}.tracker-output details{margin-top:10px}
 label{display:grid;gap:5px;margin:0 0 12px;font-weight:600}input,select,textarea,button{font:inherit}
 input,select,textarea{width:100%;border:1px solid #9caf9f;border-radius:8px;padding:9px;background:#fff;color:inherit}
 textarea{resize:vertical}button{background:#1f5746;color:white;border:0;border-radius:8px;padding:9px 13px;cursor:pointer}button:disabled{opacity:.65}
@@ -37,7 +37,26 @@ dt{font-size:13px;color:#41584e}dd{font-size:22px;font-weight:680;margin:0;overf
 <label>Coupon payments to maturity<input type="number" name="periods" min="1" max="600" step="1" value="10" required></label>
 </div><button>Calculate bond yield</button></form>
 </details></section>
-<section class="output" aria-live="polite"><h2>Results</h2><div id="result">Ask a question or calculate a SIP projection.</div></section>
+<section class="stock" id="sip-tracker"><details id="tracker-panel"><summary>My SIP tracker</summary>
+<p>Track mutual fund purchases by scheme code. The ledger stays on this Mac.</p>
+<form id="tracker-entry" data-tracker><div class="stock-fields">
+<label>Transaction date<input name="date" type="date" required></label>
+<label>AMFI scheme code<input name="scheme_code" inputmode="numeric" pattern="[0-9]{1,12}" required></label>
+<label>Amount invested (₹)<input name="amount" type="number" min=".01" step="any" required></label>
+<label>Units allotted<input name="units" type="number" min=".00000001" step="any" required></label>
+</div><button>Add contribution</button></form>
+<form id="tracker-import" class="tracker-tools" data-tracker>
+<label>CSV file<input name="file" type="file" accept=".csv,text/csv" required></label>
+<button>Import CSV</button></form>
+<p>CSV columns: <code>date,scheme_code,amount,units</code>. Use YYYY-MM-DD for dates.</p>
+<div class="tracker-tools"><button id="tracker-refresh" type="button">Refresh AMFI NAVs</button>
+<button id="tracker-demo" type="button">View synthetic example</button>
+<button id="tracker-live" type="button">My holdings</button></div>
+<p id="tracker-status" aria-live="polite"></p><div id="tracker-result" class="tracker-output" aria-live="polite"></div>
+</details></section>
+<section class="output" aria-live="polite"><h2>Results</h2><div id="result">Ask a question or calculate a SIP projection.</div>
+<div id="feedback" hidden><button id="bad-answer" type="button">Bad answer</button>
+<span id="feedback-status" role="status"></span></div></section>
 <section class="stock"><details id="stock-details"><summary>Stock research</summary>
 <p>Enter metrics from a stock snapshot or load the example. Leave unknown values blank.</p>
 <form id="stock"><div class="stock-fields" id="stock-fields"></div>
@@ -92,8 +111,163 @@ stockDetails.addEventListener('toggle', async () => {
   }
 });
 let requestId = 0;
+const recentChat = [];
+let currentTurn;
+const feedback = document.getElementById('feedback');
+const feedbackButton = document.getElementById('bad-answer');
+const feedbackStatus = document.getElementById('feedback-status');
+
+function showReply(answer, id, endpoint, status, inputs) {
+  currentTurn.steps.push({endpoint, status, inputs, reply:answer});
+  if (status>=400) result.textContent=answer.error;
+  else render(answer,id);
+  currentTurn.displayed_reply=result.innerText;
+  feedback.hidden=false;
+  feedbackButton.disabled=false;
+  feedbackStatus.textContent='';
+}
+
+feedbackButton.onclick=async()=>{
+  const turn=currentTurn;
+  feedbackButton.disabled=true;
+  feedbackStatus.textContent='Saving locally…';
+  try {
+    const response=await fetch('/api/feedback',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({turn,recent_chat:recentChat})});
+    if (!response.ok) throw Error((await response.json()).error);
+    if (turn===currentTurn) feedbackStatus.textContent=' Saved on this Mac.';
+  } catch (error) {
+    if (turn===currentTurn) {
+      feedbackStatus.textContent=' '+error.message;
+      feedbackButton.disabled=false;
+    }
+  }
+};
+const trackerResult=document.getElementById('tracker-result');
+const trackerStatus=document.getElementById('tracker-status');
+const trackerPanel=document.getElementById('tracker-panel');
+let trackerRequest=0;
+const percentage=value=>value==null?'—':new Intl.NumberFormat('en-IN',{style:'percent',maximumFractionDigits:2}).format(value);
+const rupees=value=>value==null?'—':currency.format(value);
+
+async function trackerCall(data) {
+  const response=await fetch('/api/tracker',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
+  const answer=await response.json();
+  if (!response.ok) throw Error(answer.error);
+  return answer;
+}
+
+function trackerTable(parent, headings) {
+  const table=add(add(parent,'div',''),'table','');
+  table.parentNode.className='tracker-table';
+  const header=add(add(table,'thead',''),'tr','');
+  for (const heading of headings) add(header,'th',heading).scope='col';
+  return add(table,'tbody','');
+}
+
+function drawTracker(parent, answer) {
+  if (answer.message) add(parent,'p',answer.message).className='answer';
+  add(parent,'p',answer.nav_status);
+  if (!answer.schemes.length) return;
+  const group=add(parent,'dl','');
+  for (const [label,value] of [['Invested',rupees(answer.invested)],['Current value',rupees(answer.value)],['Annualized XIRR',percentage(answer.xirr)]]) {
+    const item=add(group,'div','');
+    add(item,'dt',label);
+    add(item,'dd',value);
+  }
+  if (answer.nav_date) add(parent,'p','Valued as of '+answer.nav_date);
+  if (answer.note) add(parent,'p',answer.note);
+  const list=trackerTable(parent,['Scheme','Units','NAV','NAV date','Invested','Value','XIRR']);
+  for (const fund of answer.schemes) {
+    const row=add(list,'tr','');
+    for (const value of [fund.name+' ('+fund.scheme_code+')',fund.units, fund.nav??'—',fund.nav_date??'—',rupees(fund.invested),rupees(fund.value),percentage(fund.xirr)]) add(row,'td',value);
+  }
+  if (answer.transactions?.length) {
+    const detail=add(parent,'details','');
+    add(detail,'summary','Recorded purchases');
+    const list=trackerTable(detail,['Date','Scheme code','Amount','Units',...(answer.demo?[]:['Action'])]);
+    for (const purchase of answer.transactions) {
+      const row=add(list,'tr','');
+      for (const value of [purchase.date,purchase.scheme_code,rupees(purchase.amount),purchase.units]) add(row,'td',value);
+      if (!answer.demo) {
+        const button=add(add(row,'td',''),'button','Remove');
+        button.type='button';
+        button.onclick=()=>{
+          if (window.confirm('Remove this contribution from your local ledger?')) {
+            updateTracker({operation:'delete',id:purchase.id},'Contribution removed.');
+          }
+        };
+      }
+    }
+  }
+  if (answer.reference) add(parent,'a','AMFI NAV source').href=answer.reference;
+  add(parent,'p',answer.demo?'Source · Python tracker and synthetic NAVs':
+    'Source · Python tracker and AMFI NAVs'+(answer.explained_by_model?' · Qwen explanation':'')).className='source-line';
+}
+
+async function updateTracker(data, success='') {
+  const id=++trackerRequest;
+  trackerStatus.textContent='Loading tracker…';
+  try {
+    let answer=await trackerCall(data);
+    if (answer.saved!=null) success=answer.saved+' saved · '+answer.duplicates+' duplicates skipped.';
+    if (answer.action!=='sip_tracker') answer=await trackerCall({operation:'view'});
+    if (id!==trackerRequest) return;
+    trackerResult.replaceChildren();
+    drawTracker(trackerResult,answer);
+    trackerStatus.textContent=success;
+  } catch(error) {
+    if (id===trackerRequest) trackerStatus.textContent=error.message;
+  }
+}
+
+trackerPanel.addEventListener('toggle',()=>{
+  if (trackerPanel.open && !trackerRequest) updateTracker({operation:'view'});
+});
+for (const [id,operation] of [['tracker-refresh','refresh'],['tracker-demo','demo'],['tracker-live','view']]) {
+  document.getElementById(id).onclick=()=>updateTracker({operation});
+}
+document.getElementById('tracker-entry').onsubmit=event=>{
+  event.preventDefault();
+  updateTracker({operation:'add',transaction:Object.fromEntries(new FormData(event.currentTarget))});
+};
+document.getElementById('tracker-import').onsubmit=async event=>{
+  event.preventDefault();
+  const file=event.currentTarget.elements.file.files[0];
+  if (!file || file.size>950000) {
+    trackerStatus.textContent='Choose a CSV smaller than 950 KB.';
+    return;
+  }
+  try {
+    await updateTracker({operation:'import',csv:await file.text()});
+  } catch(error) {
+    trackerStatus.textContent=error.message;
+  }
+};
+
+function sourceLabel(answer) {
+  if (answer.action==='answer') {
+    const parts=answer.calculation?['SIP calculator','Qwen explanation']:['Qwen'];
+    if (answer.references?.length) parts.push('reference notes');
+    if (!answer.calculation && !answer.references?.length) parts[0]='Qwen · model response';
+    return parts.join(' · ');
+  }
+  return {
+    sip:'SIP calculator', compare_sip:'SIP calculator', bond:'Bond calculator',
+    calculate:'Loan calculator', stock_research:'Stock research rules · supplied figures',
+    review:'App input check', choose_amount:'App input check', clarify:'App input check',
+    outside:'App input check'
+  }[answer.action];
+}
+
 function render(answer, id) {
   result.replaceChildren();
+  if (answer.action==='sip_tracker') {
+    drawTracker(result,answer);
+    return;
+  }
+  const source=sourceLabel(answer);
+  if (source) add(result,'p','Source · '+source).className='source-line';
   if (answer.action==='stock_research') {
     add(result,'p',answer.message).className='answer';
     const list=add(result,'ul','');
@@ -116,7 +290,7 @@ function render(answer, id) {
       const row=add(result,'p','');
       const button=add(row,'button',currency.format(choice.proposed.monthly));
       add(row,'span',' — “'+choice.source+'”');
-      button.onclick=()=>render({action:'review',...choice},id);
+      button.onclick=()=>showReply({action:'review',...choice},id,'pick_amount',200,choice.proposed);
     }
     return;
   }
@@ -137,8 +311,7 @@ function render(answer, id) {
       try {
         const response=await fetch('/api/confirm',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(route)});
         const calculated=await response.json();
-        if (!response.ok) throw Error(calculated.error);
-        if (id===requestId) render(calculated,id);
+        if (id===requestId) showReply(calculated,id,'confirm',response.status,route);
       } catch(error) {
         if (id===requestId) result.textContent=error.message;
       }
@@ -183,9 +356,15 @@ function render(answer, id) {
   if (answer.assumptions) add(result,'p',answer.assumptions);
   if (answer.reference) add(result,'a','Reference').href=answer.reference;
 }
-for (const form of document.querySelectorAll('form')) form.addEventListener('submit',async (event) => {
+for (const form of document.querySelectorAll('form:not([data-tracker])')) form.addEventListener('submit',async (event) => {
   event.preventDefault();
   const id = ++requestId;
+  feedback.hidden=true;
+  if (currentTurn?.endpoint==='ask' && currentTurn.steps.length) {
+    recentChat.push({question:currentTurn.request.question, reply:currentTurn.displayed_reply.slice(0,2500)});
+    if (recentChat.length>4) recentChat.shift();
+  }
+  currentTurn=null;
   const button = event.submitter;
   const data = Object.fromEntries(new FormData(form));
   if (form.id==='sip' || form.id==='bond') {
@@ -206,14 +385,14 @@ for (const form of document.querySelectorAll('form')) form.addEventListener('sub
       else data[key]=Number(data[key]);
     }
   }
+  currentTurn={endpoint:form.id,request:data,steps:[]};
   button.disabled=true;
   result.textContent='Working locally…';
   try {
-    const response = await fetch('/api/'+form.id,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
+    const response = await fetch('/api/'+form.id,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(form.id==='ask' ? {...data,recent_chat:recentChat} : data)});
     const answer = await response.json();
     if (id!==requestId) return;
-    if (!response.ok) throw Error(answer.error);
-    render(answer,id);
+    showReply(answer,id,form.id,response.status,data);
   } catch(error) {
     if (id===requestId) result.textContent=error.message;
   } finally {button.disabled=false;}

@@ -89,3 +89,31 @@ Open **Stock research** and enter metrics from a company snapshot, or load the b
 Open **Bond yield calculator** and enter the purchase price, face value, annual coupon rate, payment frequency and number of remaining coupon payments. For example, a bond costing ₹950 with ₹1,000 face value, an 8% annual coupon and ten semiannual payments shows 8.4211% current yield and 9.2723% nominal annualized yield to maturity.
 
 The calculator prices fixed-rate cash flows from a coupon date through redemption at face value. It excludes fees, taxes, accrued interest and early redemption. The outputs are modelled yields. [SEBI Investor bond yield calculator](https://investor.sebi.gov.in/calc/bond.html)
+
+## Saving a bad answer
+
+Click **Bad answer** below a reply or tool result. The app saves the submitted question or form inputs, up to four prior chat turns from the current page, the response and tool steps, and the model settings to `artifacts/bad-answers.jsonl`. Only reports you submit are written. This file is local and git-ignored. The four most recent completed chat turns in the current page are also sent to the local model for follow-up questions. Calculator arguments still come from the current question. Refreshing the page starts a new conversation.
+
+Use the reports to separate missing context, routing or input mistakes, factual errors, and explanations that need rewriting. The script `compare_finance_answers.py` runs the same ten prompts in `base`, `tuned`, or `4b` mode and writes the raw replies to `artifacts/`. Download the model checkpoint before running its mode. The app defaults to base 1.7B. Set `FINANCE_CHAT_TUNED=1` to enable the answer adapter, or set `FINANCE_CHAT_MODEL=Qwen/Qwen3-4B-MLX-4bit` to use base 4B with no 1.7B adapter.
+
+## My SIP tracker
+
+![SIP tracker walkthrough using synthetic transactions](tracker-demo.gif)
+
+Start the app with one command from the repository directory:
+
+```sh
+./run.sh
+```
+
+Python 3 starts the calculator and tracker. For local chat, complete the MLX-LM and model setup above once. The launcher selects cached Qwen3 4B when available and respects an explicit `FINANCE_CHAT_MODEL`.
+
+Open **My SIP tracker**. Enter the date, AMFI scheme code, the amount actually invested, and allotted units. You can also import a UTF-8 CSV with the header `date,scheme_code,amount,units` and dates in YYYY-MM-DD format. Exact duplicate rows are skipped. If two legitimate purchases have identical values for all four fields, combine their amounts and units in one row. The tracker handles purchases you still hold. It does not model sales, distributions, switches, or taxes.
+
+Choose **Refresh AMFI NAVs** to update the valuation and see the NAV date. Only the public AMFI file is requested. Transactions stay in the ignored local database `artifacts/sip-tracker.sqlite3`. If AMFI is unavailable, the tracker labels cached data and shows its original NAV dates. A portfolio total is shown when every scheme has a usable NAV for the same date. XIRR uses dated contributions and the terminal market value with a 365-day year.
+
+Ask **“How are my SIPs doing?”** to get the tracker and a short local Qwen explanation. The exact numbers and source labels are rendered separately. **View synthetic example** is isolated from your ledger and is what the demo recording uses.
+
+## What I learned
+
+The SIP amount-selection experiment saved some follow-ups, but it also confidently chose amounts when the user had not decided. Showing the two candidates with their original phrases gave the user a quick way to resolve the ambiguity. The app now uses Python for figures and Qwen for explanations where the supporting information is available.

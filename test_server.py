@@ -44,3 +44,20 @@ class SipClarificationTests(unittest.TestCase):
             "₹5,225 each month for 42 months at 8%."
         )
         self.assertIn("one complete SIP scenario", self.ask(question))
+
+
+class ConversationContextTests(unittest.TestCase):
+    def test_answer_receives_recent_messages_before_current_question(self):
+        from finance_chat import FinanceChat
+
+        chat = FinanceChat.__new__(FinanceChat)
+        chat.generate = Mock(return_value="An explanation.")
+        question = "What did we call the example?"
+        earlier = {"question": "Call the bond example Banyan.", "reply": "Banyan is the example."}
+        chat.answer(question, recent_chat=[earlier])
+        messages = chat.generate.call_args.args[0]
+        self.assertEqual(messages[1:], [
+            {"role": "user", "content": earlier["question"]},
+            {"role": "assistant", "content": earlier["reply"]},
+            {"role": "user", "content": question},
+        ])
