@@ -1,0 +1,11 @@
+# SIP ambiguity development screen
+
+Commit this protocol and the rule implementation before authoring development cases. This is a development screen, not a safety estimate or a locked production test.
+
+- Author about 40 new cases after the rules are committed. Mix ownership and corrections with alternatives, linked scenarios, and undecided users. Include some clear inputs to measure trigger overreach. The gold label is the requested amount or C when the user needs to answer. Label which cases require the ambiguity trigger before running it.
+- Compare an always-ask interaction on triggered cases, frozen rules, and base Qwen fixed-choice scoring. Score A, B and C from the next-token logits. C means ask. Validate single-token continuations in context. With only one candidate, score A and C. Do not tune the prompt or thresholds on these cases.
+- Guard multi-scenario and explicitly undecided requests before model scoring. Use a fixed score threshold of 0.80 for a proposal. A score normalized across labels is not calibrated confidence. A lower score leads to clarification. Compare Qwen and rule decisions with the same hard-ask guard and trigger.
+- Stop if Qwen makes any wrong proposal on linked or explicitly undecided cases. Advance to a fresh locked evaluation only if it removes at least half the resolvable follow-ups with zero wrong proposals overall on this screen. No deployment of Qwen based on this run alone.
+- Report X of Y unnecessary follow-ups removed, Z wrong proposals, N model calls, and M called cases that required asking. Also report missed triggers, guarded should-ask cases, wrong choices on resolvable cases, and latency and peak allocator memory. Zero errors in the screen does not establish safety.
+- Offer one-tap selection for independent amount alternatives in the demo and keep the confirmation step. Show the originating phrase beside the proposed amount. Linked terms require rephrasing as one scenario. The benchmark treats the always-ask arm as an interaction policy and does not estimate user tap time.
+- If the screen fails, preserve the results. Revise using separate examples before evaluating a new version. Keep the current production parser. Do not start another QLoRA run during this experiment.
