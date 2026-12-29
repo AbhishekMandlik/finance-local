@@ -7,16 +7,16 @@ main{width:min(1050px,calc(100% - 32px));margin:48px auto}
 header{background:#183d34;color:#f5faf5;padding:clamp(20px,5vw,48px);border-radius:22px;margin-bottom:16px}
 h1{margin:0;font:clamp(36px,7vw,64px)/1.06 Georgia,serif} h2{margin:0 0 12px;font-size:20px}
 header p{margin:12px 0 0;color:#cee4d7}.grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}
-section{background:white;border:1px solid #d2dfd6;border-radius:16px;padding:23px}.output{margin-top:16px}
-label{display:grid;gap:5px;margin:0 0 12px;font-weight:600}input,textarea,button{font:inherit}
-input,textarea{width:100%;border:1px solid #9caf9f;border-radius:8px;padding:9px;background:#fff;color:inherit}
+section{background:white;border:1px solid #d2dfd6;border-radius:16px;padding:23px}.output,.stock{margin-top:16px}.stock-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:8px 14px}.stock summary{cursor:pointer;font-weight:650}.stock-fields label{font-size:14px}.stock-actions{display:flex;flex-wrap:wrap;gap:8px}.answer{white-space:pre-wrap}
+label{display:grid;gap:5px;margin:0 0 12px;font-weight:600}input,select,textarea,button{font:inherit}
+input,select,textarea{width:100%;border:1px solid #9caf9f;border-radius:8px;padding:9px;background:#fff;color:inherit}
 textarea{resize:vertical}button{background:#1f5746;color:white;border:0;border-radius:8px;padding:9px 13px;cursor:pointer}button:disabled{opacity:.65}
 dl{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:0}dl div{background:#edf5ef;border-radius:8px;padding:12px}
 dt{font-size:13px;color:#41584e}dd{font-size:22px;font-weight:680;margin:0;overflow-wrap:anywhere}a{color:#1c604a}
 @media(max-width:650px){.grid,dl{grid-template-columns:1fr}main{margin-top:20px}}
 </style></head>
 <body><main>
-<header><h1>Finance Local</h1><p>Model a monthly SIP. Calculations run on this Mac.</p></header>
+<header><h1>Finance Local</h1><p>Ask about personal finance or model a monthly SIP. Qwen and the calculator run on this Mac.</p></header>
 <div class="grid">
 <section><h2>SIP calculator</h2>
 <form id="sip">
@@ -24,10 +24,26 @@ dt{font-size:13px;color:#41584e}dd{font-size:22px;font-weight:680;margin:0;overf
 <label>Assumed effective annual return (%)<input type="number" name="annual_return" min="-99" max="100" step=".01" value="8" required></label>
 <label>Duration (months)<input type="number" name="months" min="1" max="600" step="1" value="120" required></label>
 <button>Calculate projection</button></form></section>
-<section><h2>Describe your SIP</h2><form id="ask">
-<label>Your question<textarea name="question" maxlength="1200" rows="5" required placeholder="If I invest ₹5,000 a month for 10 years at an assumed 8%, what could it grow to?"></textarea></label>
-<button>Analyze question</button></form></section></div>
-<section class="output" aria-live="polite"><h2>Results</h2><div id="result">Enter a scenario to see the calculation and its assumptions.</div></section></main>
+<section><h2>Ask Finance Local</h2><form id="ask">
+<label>Your question<textarea name="question" maxlength="1200" rows="5" required placeholder="What is the difference between a bond’s coupon and its yield?"></textarea></label>
+<button>Ask</button></form></section></div>
+<section class="stock" id="bond-tool"><details><summary>Bond yield calculator</summary>
+<p>Compare coupon income, current yield and yield to maturity for a fixed-rate bond.</p>
+<form id="bond"><div class="stock-fields">
+<label>Purchase price (₹)<input type="number" name="price" min="0.01" max="1000000000" step=".01" value="950" required></label>
+<label>Face value (₹)<input type="number" name="face_value" min="0.01" max="1000000000" step=".01" value="1000" required></label>
+<label>Annual coupon rate (%)<input type="number" name="coupon_rate" min="0" max="100" step=".01" value="8" required></label>
+<label>Payments per year<select name="payments"><option value="1">Annual</option><option value="2" selected>Semiannual</option><option value="4">Quarterly</option><option value="12">Monthly</option></select></label>
+<label>Coupon payments to maturity<input type="number" name="periods" min="1" max="600" step="1" value="10" required></label>
+</div><button>Calculate bond yield</button></form>
+</details></section>
+<section class="output" aria-live="polite"><h2>Results</h2><div id="result">Ask a question or calculate a SIP projection.</div></section>
+<section class="stock"><details id="stock-details"><summary>Stock research</summary>
+<p>Enter metrics from a stock snapshot or load the example. Leave unknown values blank.</p>
+<form id="stock"><div class="stock-fields" id="stock-fields"></div>
+<div class="stock-actions"><button type="submit">Review stock</button>
+<button type="button" id="stock-example">Load screenshot example</button></div></form>
+</details></section></main>
 <script>
 const result = document.getElementById('result');
 const currency = new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR'});
@@ -38,6 +54,7 @@ function add(parent, tag, text) {
   return node;
 }
 const labels = {total_contributed:'Contributions',projected_value:'Projected value',projected_gain_or_loss:'Projected gain or loss',
+annual_coupon:'Annual coupon income',coupon_per_payment:'Coupon per payment',current_yield:'Current yield',ytm:'Yield to maturity',redemption_difference:'Redemption gain or loss',
 scheduled_emi:'Scheduled EMI',interest:'Interest paid',upfront_fee:'Upfront fee',total_paid:'Total paid',borrowing_cost:'Borrowing cost',payoff_months:'Payoff months'};
 function metrics(values) {
   const group = add(result,'dl','');
@@ -45,12 +62,54 @@ function metrics(values) {
     if (!(key in labels)) continue;
     const row = add(group,'div','');
     add(row,'dt',labels[key]);
-    add(row,'dd',key==='payoff_months'?value:currency.format(value));
+    const displayed = ['current_yield','ytm'].includes(key) ? value.toLocaleString('en-IN',{maximumFractionDigits:4})+'%' :
+      key==='payoff_months' ? value : currency.format(value);
+    add(row,'dd',displayed);
   }
 }
+const stockFields = document.getElementById('stock-fields');
+const example = document.getElementById('stock-example');
+const stockDetails = document.getElementById('stock-details');
+stockDetails.addEventListener('toggle', async () => {
+  if (!stockDetails.open || stockFields.childElementCount) return;
+  try {
+    const response = await fetch('/api/stock-fields');
+    if (!response.ok) throw Error('Could not load stock fields.');
+    const fields = await response.json();
+    for (const [name,label] of fields) {
+      const input=add(add(stockFields,'label',label),'input','');
+      input.name=name;
+      input.type='number';
+      input.step='any';
+    }
+    example.onclick=()=>{
+      for (const [name,,value] of fields) {
+        document.getElementById('stock').elements.namedItem(name).value=value ?? '';
+      }
+    };
+  } catch(error) {
+    result.textContent=error.message;
+  }
+});
 let requestId = 0;
 function render(answer, id) {
   result.replaceChildren();
+  if (answer.action==='stock_research') {
+    add(result,'p',answer.message).className='answer';
+    const list=add(result,'ul','');
+    for (const finding of answer.findings) {
+      const item=add(list,'li','');
+      add(item,'strong',finding.group+' · ');
+      add(item,'span',finding.text);
+    }
+    const inputs=add(result,'details','');
+    add(inputs,'summary','Metrics reviewed');
+    const values=add(inputs,'ul','');
+    for (const metric of answer.metrics) add(values,'li',metric.label+' '+metric.value);
+    if (answer.missing.length) add(inputs,'p','Missing: '+answer.missing.join(', '));
+    add(result,'a','SEBI due diligence guide').href=answer.reference;
+    return;
+  }
   if (answer.action==='choose_amount') {
     add(result,'p','Which amount is your monthly SIP contribution?');
     for (const choice of answer.choices) {
@@ -84,6 +143,16 @@ function render(answer, id) {
         if (id===requestId) result.textContent=error.message;
       }
     };
+  } else if (answer.action==='compare_sip') {
+    for (const scenario of answer.scenarios) {
+      const input=scenario.inputs;
+      add(result,'h3',currency.format(input.monthly)+' per month');
+      add(result,'p',input.annual_return+'% assumed annual return · '+input.months+' months');
+      metrics(scenario);
+    }
+    add(result,'p','Difference in projected value: '+currency.format(answer.projected_difference));
+  } else if (answer.action==='bond') {
+    metrics(answer);
   } else if (answer.action==='sip') {
     const input=answer.inputs;
     add(result,'p',currency.format(input.monthly)+' per month · '+input.annual_return+'% assumed annual return · '+input.months+' months');
@@ -94,7 +163,23 @@ function render(answer, id) {
       add(result,'p',currency.format(offer.inputs.principal)+' · '+offer.inputs.annual_rate+'% annual interest · '+offer.inputs.months+' months');
       metrics(offer.result);
     }
-  } else add(result,'p',answer.message);
+  } else {
+    add(result,'p',answer.message).className='answer';
+    if (answer.calculation) {
+      add(result,'h3','SIP calculator');
+      const input=answer.calculation.inputs;
+      add(result,'p',currency.format(input.monthly)+' per month · '+input.annual_return+'% assumed annual return · '+input.months+' months');
+      metrics(answer.calculation);
+      add(result,'p',answer.calculation.assumptions);
+      add(result,'a','SEBI SIP calculator reference').href=answer.calculation.reference;
+    }
+    if (answer.references?.length) {
+      const links=add(result,'ul','');
+      for (const reference of answer.references) {
+        add(add(links,'li',''),'a',reference.title).href=reference.url;
+      }
+    }
+  }
   if (answer.assumptions) add(result,'p',answer.assumptions);
   if (answer.reference) add(result,'a','Reference').href=answer.reference;
 }
@@ -103,7 +188,24 @@ for (const form of document.querySelectorAll('form')) form.addEventListener('sub
   const id = ++requestId;
   const button = event.submitter;
   const data = Object.fromEntries(new FormData(form));
-  if (form.id==='sip') for (const key of Object.keys(data)) data[key]=Number(data[key]);
+  if (form.id==='sip' || form.id==='bond') {
+    for (const key of Object.keys(data)) data[key]=Number(data[key]);
+  }
+  if (form.id==='bond') {
+    const periods = data.periods;
+    if (periods > data.payments * 50) {
+      result.textContent='Enter a maturity of up to 50 years.';
+      return;
+    }
+    data.years = periods / data.payments;
+    delete data.periods;
+  }
+  if (form.id==='stock') {
+    for (const key of Object.keys(data)) {
+      if (data[key]==='') delete data[key];
+      else data[key]=Number(data[key]);
+    }
+  }
   button.disabled=true;
   result.textContent='Working locally…';
   try {

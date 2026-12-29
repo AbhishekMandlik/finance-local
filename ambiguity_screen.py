@@ -16,34 +16,47 @@ INSTRUCTION = (
 )
 
 
+def render_prompt(tokenizer, messages):
+    prompt = tokenizer.apply_chat_template(
+        messages,
+        tokenize=False,add_generation_prompt=True,enable_thinking=False,
+    )
+    suffix = "<think>\n\n</think>\n\n"
+    if not prompt.endswith(suffix):
+        prompt += suffix
+    return prompt
+
+
+def encode_label(tokenizer, prompt, label, encoded):
+    combined = tokenizer.encode(prompt + label, add_special_tokens=False)
+    if combined[:-1] != encoded:
+        raise ValueError(f"Choice {label} is not a single continuation token.")
+    return combined
+
+
 class ChoiceScorer:
-    def __init__(self):
+    def __init__(self, adapter=None):
         import mlx.core as mx
         from mlx_lm import load
 
         self.mx = mx
         mx.reset_peak_memory()
-        self.model, self.tokenizer = load(MODEL)
+        self.model, self.tokenizer = load(MODEL, adapter_path=adapter)
 
     def score(self, question, amounts):
-        mx = self.mx
         labels = ("A", "B", "C") if len(amounts) == 2 else ("A", "C")
         options_text = "\n".join(f"{label}. {amount['source']}" for label, amount in zip(labels, amounts))
         message = f"Question: {question}\n{options_text}\nC. Ask for clarification"
-        prompt = self.tokenizer.apply_chat_template(
-            [{"role":"system","content":INSTRUCTION},{"role":"user","content":message}],
-            tokenize=False,add_generation_prompt=True,enable_thinking=False,
+        return self.score_labels(
+            [{"role": "system", "content": INSTRUCTION}, {"role": "user", "content": message}],
+            labels,
         )
-        suffix = "<think>\n\n</think>\n\n"
-        if not prompt.endswith(suffix):
-            prompt += suffix
+
+    def score_labels(self, messages, labels):
+        mx = self.mx
+        prompt = render_prompt(self.tokenizer, messages)
         encoded = self.tokenizer.encode(prompt, add_special_tokens=False)
-        token_ids = []
-        for label in labels:
-            combined = self.tokenizer.encode(prompt + label, add_special_tokens=False)
-            if combined[:-1] != encoded:
-                raise ValueError(f"Choice {label} is not a single continuation token.")
-            token_ids.append(combined[-1])
+        token_ids = [encode_label(self.tokenizer, prompt, label, encoded)[-1] for label in labels]
         logits = self.model(mx.array([encoded]))[0, -1]
         scores = mx.softmax(logits[mx.array(token_ids)].astype(mx.float32)).tolist()
         return dict(zip(labels, scores))

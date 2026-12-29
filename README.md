@@ -64,3 +64,28 @@ The adapter had about 1.245 million trainable parameters and reduced validation 
 ## Ambiguous contributions
 
 The browser offers a choice between two candidate amounts when they share one return and term. The confirmation screen shows the relevant phrase from the question. See the [frozen protocol](AMBIGUITY_PROTOCOL.md) and [40-case development screen](AMBIGUITY_RESULTS.md) for why base Qwen choice scoring was kept out of the default workflow.
+
+## Natural-language finance answers
+
+The chat uses a separate Qwen3 1.7B answer adapter for explanations about personal finance, SIPs, bonds and stock fundamentals. The server supplies short topic notes and attaches SEBI references where relevant. It has no live prices, filings or rates. The SIP calculator uses validated inputs and deterministic arithmetic, and the chat can compare two monthly amounts that share a term and assumed return.
+
+With the base checkpoint cached and MLX-LM installed:
+
+```sh
+HF_HOME="$PWD/.cache" HF_HUB_OFFLINE=1 .venv/bin/python finance_chat_training.py
+.venv/bin/python server.py
+```
+
+The answer adapter is saved under `artifacts/finance-chat-adapter`. The training script checks that each rendered prompt's token prefix matches inference. The small hand-written dataset teaches answer style and common finance concepts. Verify time-sensitive questions against current sources.
+
+For eligible chat questions, Qwen chooses between requesting the SIP projection tool and answering directly. The server allows only supported monthly INR scenarios with one amount, one rate and one duration taken from the question. It validates those inputs, executes the calculator, then returns the result to Qwen and displays the exact figures separately. The existing clarification flow handles ambiguous amounts, and the form still works independently of Qwen.
+
+## Stock research
+
+Open **Stock research** and enter metrics from a company snapshot, or load the built-in example. The report groups valuation, profitability, cash flow, leverage and ownership checks, flags inconsistent figures and lists missing inputs. You can also paste labeled figures into chat, such as `Review this stock. Stock P/E 22.6, Industry P/E 22.5, EPS 40, Current Price 854.` The research tool uses your snapshot and deterministic comparisons. It does not fetch live data or read screenshots automatically.
+
+## Bond yield calculator
+
+Open **Bond yield calculator** and enter the purchase price, face value, annual coupon rate, payment frequency and number of remaining coupon payments. For example, a bond costing ₹950 with ₹1,000 face value, an 8% annual coupon and ten semiannual payments shows 8.4211% current yield and 9.2723% nominal annualized yield to maturity.
+
+The calculator prices fixed-rate cash flows from a coupon date through redemption at face value. It excludes fees, taxes, accrued interest and early redemption. The outputs are modelled yields. [SEBI Investor bond yield calculator](https://investor.sebi.gov.in/calc/bond.html)
