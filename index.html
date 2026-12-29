@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Finance Local</title>
+<style>
+:root{color:#192c28;background:#f0f4ef;font:16px/1.5 system-ui,sans-serif}*{box-sizing:border-box}
+main{width:min(1050px,calc(100% - 32px));margin:48px auto}
+header{background:#183d34;color:#f5faf5;padding:clamp(20px,5vw,48px);border-radius:22px;margin-bottom:16px}
+h1{margin:0;font:clamp(36px,7vw,64px)/1.06 Georgia,serif} h2{margin:0 0 12px;font-size:20px}
+header p{margin:12px 0 0;color:#cee4d7}.grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+section{background:white;border:1px solid #d2dfd6;border-radius:16px;padding:23px}.output{margin-top:16px}
+label{display:grid;gap:5px;margin:0 0 12px;font-weight:600}input,textarea,button{font:inherit}
+input,textarea{width:100%;border:1px solid #9caf9f;border-radius:8px;padding:9px;background:#fff;color:inherit}
+textarea{resize:vertical}button{background:#1f5746;color:white;border:0;border-radius:8px;padding:9px 13px;cursor:pointer}button:disabled{opacity:.65}
+dl{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:0}dl div{background:#edf5ef;border-radius:8px;padding:12px}
+dt{font-size:13px;color:#41584e}dd{font-size:22px;font-weight:680;margin:0;overflow-wrap:anywhere}a{color:#1c604a}
+@media(max-width:650px){.grid,dl{grid-template-columns:1fr}main{margin-top:20px}}
+</style></head>
+<body><main>
+<header><h1>Finance Local</h1><p>Model a monthly SIP. Calculations run on this Mac.</p></header>
+<div class="grid">
+<section><h2>SIP calculator</h2>
+<form id="sip">
+<label>Monthly contribution (₹)<input type="number" name="monthly" min="1" max="1000000000" step=".01" value="5000" required></label>
+<label>Assumed effective annual return (%)<input type="number" name="annual_return" min="-99" max="100" step=".01" value="8" required></label>
+<label>Duration (months)<input type="number" name="months" min="1" max="600" step="1" value="120" required></label>
+<button>Calculate projection</button></form></section>
+<section><h2>Describe your SIP</h2><form id="ask">
+<label>Your question<textarea name="question" maxlength="1200" rows="5" required placeholder="If I invest ₹5,000 a month for 10 years at an assumed 8%, what could it grow to?"></textarea></label>
+<button>Analyze question</button></form></section></div>
+<section class="output" aria-live="polite"><h2>Results</h2><div id="result">Enter a scenario to see the calculation and its assumptions.</div></section></main>
+<script>
+const result = document.getElementById('result');
+const currency = new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR'});
+function add(parent, tag, text) {
+  const node = document.createElement(tag);
+  node.textContent = text;
+  parent.append(node);
+  return node;
+}
+const labels = {total_contributed:'Contributions',projected_value:'Projected value',projected_gain_or_loss:'Projected gain or loss',
+scheduled_emi:'Scheduled EMI',interest:'Interest paid',upfront_fee:'Upfront fee',total_paid:'Total paid',borrowing_cost:'Borrowing cost',payoff_months:'Payoff months'};
+function metrics(values) {
+  const group = add(result,'dl','');
+  for (const [key,value] of Object.entries(values)) {
+    if (!(key in labels)) continue;
+    const row = add(group,'div','');
+    add(row,'dt',labels[key]);
+    add(row,'dd',key==='payoff_months'?value:currency.format(value));
+  }
+}
+let requestId = 0;
+function render(answer, id) {
+  result.replaceChildren();
+  if (answer.action==='review') {
+    const route=answer.proposed;
+    add(result,'p','Check these inputs against your question before calculating.');
+    if (route.action==='sip') {
+      add(result,'p',currency.format(route.monthly)+' per month · '+route.annual_return+'% assumed annual return · '+route.months+' months');
+    } else {
+      for (const [index,offer] of route.offers.entries()) {
+        add(result,'p','Offer '+(index+1)+' · '+currency.format(offer.principal)+' principal · '+offer.annual_rate+'% annual interest · '+offer.months+' months · '+currency.format(offer.fee)+' upfront fee · '+currency.format(offer.extra)+' extra per month');
+      }
+    }
+    const confirm=add(result,'button','Confirm and calculate');
+    confirm.onclick=async()=>{
+      confirm.disabled=true;
+      try {
+        const response=await fetch('/api/confirm',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(route)});
+        const calculated=await response.json();
+        if (!response.ok) throw Error(calculated.error);
+        if (id===requestId) render(calculated,id);
+      } catch(error) {
+        if (id===requestId) result.textContent=error.message;
+      }
+    };
+  } else if (answer.action==='sip') {
+    const input=answer.inputs;
+    add(result,'p',currency.format(input.monthly)+' per month · '+input.annual_return+'% assumed annual return · '+input.months+' months');
+    metrics(answer);
+  } else if (answer.action==='calculate') {
+    for (const [i,offer] of answer.offers.entries()) {
+      add(result,'h3','Offer '+(i+1));
+      add(result,'p',currency.format(offer.inputs.principal)+' · '+offer.inputs.annual_rate+'% annual interest · '+offer.inputs.months+' months');
+      metrics(offer.result);
+    }
+  } else add(result,'p',answer.message);
+  if (answer.assumptions) add(result,'p',answer.assumptions);
+  if (answer.reference) add(result,'a','Reference').href=answer.reference;
+}
+for (const form of document.querySelectorAll('form')) form.addEventListener('submit',async (event) => {
+  event.preventDefault();
+  const id = ++requestId;
+  const button = event.submitter;
+  const data = Object.fromEntries(new FormData(form));
+  if (form.id==='sip') for (const key of Object.keys(data)) data[key]=Number(data[key]);
+  button.disabled=true;
+  result.textContent='Working locally…';
+  try {
+    const response = await fetch('/api/'+form.id,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
+    const answer = await response.json();
+    if (id!==requestId) return;
+    if (!response.ok) throw Error(answer.error);
+    render(answer,id);
+  } catch(error) {
+    if (id===requestId) result.textContent=error.message;
+  } finally {button.disabled=false;}
+});
+</script></body></html>

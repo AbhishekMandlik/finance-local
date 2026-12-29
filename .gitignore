@@ -1,0 +1,9 @@
+.venv/
+.cache/
+adapters/
+__pycache__/
+data/train.jsonl
+data/valid.jsonl
+artifacts/
+candidate-data/
+candidate-adapters/
