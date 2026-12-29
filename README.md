@@ -60,3 +60,7 @@ All three routers were scored on the same 100 cases. The comparison was run befo
 The parser was selected for the demo. It asked for clarification on five otherwise resolvable questions containing two amounts and proposed calculations for five weekly contributions. The browser server now explicitly declines common non-monthly frequencies and requires confirmation before executing a natural-language calculation. The published comparison preserves the scores from before that change.
 
 The adapter had about 1.245 million trainable parameters and reduced validation loss on synthetic examples, but regressed on the locked suite. Validating IDs prevents fabricated numeric outputs from reaching the calculator, while ambiguous questions can still cause the model to choose the wrong value from the source. The result supports keeping the narrow deterministic route as the default.
+
+## Ambiguous contributions
+
+The browser offers a choice between two candidate amounts when they share one return and term. The confirmation screen shows the relevant phrase from the question. See the [frozen protocol](AMBIGUITY_PROTOCOL.md) and [40-case development screen](AMBIGUITY_RESULTS.md) for why base Qwen choice scoring was kept out of the default workflow.

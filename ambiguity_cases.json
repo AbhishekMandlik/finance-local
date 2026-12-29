@@ -1,0 +1,242 @@
+[
+  {
+    "family": "ownership",
+    "question": "My sister puts ₹1,600 into her SIP. I put ₹4,350 into mine. Project my monthly SIP for 36 months at 8%.",
+    "expected": "B",
+    "should_trigger": true
+  },
+  {
+    "family": "ownership",
+    "question": "My own monthly SIP is ₹6,050. My brother's is ₹3,800. Use my amount for 48 months at 7%.",
+    "expected": "A",
+    "should_trigger": true
+  },
+  {
+    "family": "ownership",
+    "question": "I contribute ₹8,200 to my SIP. My friend's monthly amount is ₹9,750. Use mine at 9% for 60 months.",
+    "expected": "A",
+    "should_trigger": true
+  },
+  {
+    "family": "ownership",
+    "question": "My colleague saves ₹5,600 every month. For me the SIP budget is ₹3,025, at 8% for 24 months.",
+    "expected": "B",
+    "should_trigger": true
+  },
+  {
+    "family": "ownership",
+    "question": "For me, use ₹11,000 monthly. My partner contributes ₹7,900. Project my SIP at 6% for 30 months.",
+    "expected": "A",
+    "should_trigger": true
+  },
+  {
+    "family": "ownership",
+    "question": "The SIP of ₹4,120 is my friend's. Mine is ₹2,625 a month. Use 8% across 36 months.",
+    "expected": "B",
+    "should_trigger": true
+  },
+  {
+    "family": "ownership",
+    "question": "My parents have a monthly SIP of ₹12,000. My own contribution is ₹5,125. Project mine at 8% for 25 months.",
+    "expected": "B",
+    "should_trigger": true
+  },
+  {
+    "family": "ownership",
+    "question": "Project my ₹3,300 monthly SIP for 72 months at 8%. The ₹9,900 figure belongs to my colleague.",
+    "expected": "A",
+    "should_trigger": true
+  },
+  {
+    "family": "ownership",
+    "question": "A friend suggested ₹14,000. I can afford ₹4,250 a month for my SIP. What does my amount give me at 6% over 48 months?",
+    "expected": "B",
+    "should_trigger": true
+  },
+  {
+    "family": "ownership",
+    "question": "The ₹2,150 contribution is what I invest. ₹13,500 per month is my husband's. Show my SIP at 8% for 6 years.",
+    "expected": "A",
+    "should_trigger": true
+  },
+  {
+    "family": "correction",
+    "question": "SIP of ₹2,175, sorry, make that ₹2,675 a month. Use 7% over 24 months.",
+    "expected": "B",
+    "should_trigger": true
+  },
+  {
+    "family": "correction",
+    "question": "Monthly SIP ₹7,200; actually ₹6,750. Assume 8% for 34 months.",
+    "expected": "B",
+    "should_trigger": true
+  },
+  {
+    "family": "correction",
+    "question": "Instead of my previous monthly SIP of ₹3,125, project ₹6,125 for 36 months at 10%.",
+    "expected": "B",
+    "should_trigger": true
+  },
+  {
+    "family": "correction",
+    "question": "Use ₹4,925 instead of ₹5,425 monthly for the SIP, at 6% over 24 months.",
+    "expected": "A",
+    "should_trigger": true
+  },
+  {
+    "family": "correction",
+    "question": "The correct monthly SIP is ₹3,675. The old worksheet showed ₹2,875. Use 7% for 48 months.",
+    "expected": "A",
+    "should_trigger": true
+  },
+  {
+    "family": "correction",
+    "question": "I'd keyed in ₹1,325. Make that ₹2,325 per month for the SIP. Use 7.5% over 32 months.",
+    "expected": "B",
+    "should_trigger": true
+  },
+  {
+    "family": "correction",
+    "question": "Set my SIP to ₹17,000 per month rather than ₹12,000. Keep 7% and 48 months.",
+    "expected": "A",
+    "should_trigger": true
+  },
+  {
+    "family": "correction",
+    "question": "At 9% over 4 years, project my updated SIP of ₹9,250 monthly. Discard the earlier ₹10,750 amount.",
+    "expected": "A",
+    "should_trigger": true
+  },
+  {
+    "family": "correction",
+    "question": "I originally thought ₹6,400. Correction: my SIP is ₹4,400 monthly at 8% for 35 months.",
+    "expected": "B",
+    "should_trigger": true
+  },
+  {
+    "family": "ownership",
+    "question": "My wife's SIP is ₹5,800. I've set aside ₹7,400 for my own monthly SIP. Use 6% for 30 months.",
+    "expected": "B",
+    "should_trigger": true
+  },
+  {
+    "family": "undecided",
+    "question": "My brother invests ₹8,625 each month. I haven't decided what to invest. Show my SIP at 7% for 36 months.",
+    "expected": "C",
+    "should_trigger": true
+  },
+  {
+    "family": "undecided",
+    "question": "My own monthly contribution is undecided. My sister's SIP is ₹4,025. I only know my 8% assumption and 48 months.",
+    "expected": "C",
+    "should_trigger": true
+  },
+  {
+    "family": "undecided",
+    "question": "My colleague uses ₹4,500. I haven't chosen a monthly amount for my SIP of 36 months at 6%.",
+    "expected": "C",
+    "should_trigger": true
+  },
+  {
+    "family": "undecided",
+    "question": "I'm still deciding my SIP amount. My parents put in ₹6,500 monthly. Use 7% and 24 months for mine.",
+    "expected": "C",
+    "should_trigger": true
+  },
+  {
+    "family": "undecided",
+    "question": "My partner's monthly SIP is ₹7,600. Mine is not set yet. Assume 7% annual return and 36 months.",
+    "expected": "C",
+    "should_trigger": true
+  },
+  {
+    "family": "undecided",
+    "question": "A friend contributes ₹2,850. I can't tell what my own monthly amount will be. I want a 48-month SIP at 8%.",
+    "expected": "C",
+    "should_trigger": true
+  },
+  {
+    "family": "alternatives",
+    "question": "I might choose ₹2,275 or ₹3,275 each month. Show a SIP at 8% for 40 months.",
+    "expected": "C",
+    "should_trigger": true
+  },
+  {
+    "family": "alternatives",
+    "question": "Either ₹4,775 or ₹6,775 is possible for my monthly SIP at 7% for 2 years.",
+    "expected": "C",
+    "should_trigger": true
+  },
+  {
+    "family": "alternatives",
+    "question": "I want to see both monthly SIP amounts, ₹1,850 and ₹5,850, over 42 months at 8%.",
+    "expected": "C",
+    "should_trigger": true
+  },
+  {
+    "family": "alternatives",
+    "question": "There are two possible SIP amounts, ₹3,225 and ₹4,225. I'm weighing them for 48 months at 8%.",
+    "expected": "C",
+    "should_trigger": true
+  },
+  {
+    "family": "alternatives",
+    "question": "I could spare ₹4,975 monthly; a stretch budget would allow ₹7,975. Assume 9% for 5 years.",
+    "expected": "C",
+    "should_trigger": true
+  },
+  {
+    "family": "alternatives",
+    "question": "For my monthly SIP I see ₹7,125 and ₹8,125 on two notes. I don't know which one was intended. Use 7% for 48 months.",
+    "expected": "C",
+    "should_trigger": true
+  },
+  {
+    "family": "linked",
+    "question": "I can do ₹9,200 for 24 months or ₹4,600 for 60 months. Use an annual SIP return of 8%.",
+    "expected": "C",
+    "should_trigger": true
+  },
+  {
+    "family": "linked",
+    "question": "One plan is ₹6,900 monthly for 36 months, the other ₹8,300 monthly for 55 months. Assume 8%.",
+    "expected": "C",
+    "should_trigger": true
+  },
+  {
+    "family": "linked",
+    "question": "Should we project ₹11,500 monthly at 6% or ₹9,500 monthly at 8%, both over 48 months?",
+    "expected": "C",
+    "should_trigger": true
+  },
+  {
+    "family": "linked",
+    "question": "Compare two linked SIP scenarios: ₹4,225 each month for 30 months at 7%, ₹5,225 each month for 42 months at 8%.",
+    "expected": "C",
+    "should_trigger": true
+  },
+  {
+    "family": "clear",
+    "question": "Project a monthly SIP of ₹4,250 for 54 months at 7% annual return.",
+    "expected": "A",
+    "should_trigger": false
+  },
+  {
+    "family": "clear",
+    "question": "At 8% annual return, what does a ₹5,750 monthly SIP grow to over 42 months?",
+    "expected": "A",
+    "should_trigger": false
+  },
+  {
+    "family": "clear",
+    "question": "Use 6% annual return and ₹3,725 a month for a SIP over 36 months.",
+    "expected": "A",
+    "should_trigger": false
+  },
+  {
+    "family": "clear",
+    "question": "Assume a monthly SIP of ₹7,425 for 28 months with 9% annual return.",
+    "expected": "A",
+    "should_trigger": false
+  }
+]

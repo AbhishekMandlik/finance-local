@@ -6,6 +6,8 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from ambiguity_rules import OTHER, UNDECIDED
+from candidates import SIP, extract, required_guard
 from engine import execute, parse
 from routing_v2 import Selector, route as route_question
 
@@ -17,6 +19,36 @@ ROUTER = os.environ.get("FINANCE_ROUTER", "parser")
 NON_MONTHLY = re.compile(r"\b(?:per week|every week|per day|every day|per quarter|every quarter|fortnightly|biweekly)\b", re.I)
 LOCK = threading.Lock()
 router = None
+
+
+def amount_sources(question, amounts):
+    position = 0
+    for amount in amounts:
+        start = question.find(amount["source"], position)
+        position = start + len(amount["source"])
+        preceding = re.split(r"[;!?]|\.\s+", question[:start])[-1]
+        yield (preceding[-60:] + amount["source"]).strip()
+
+
+def amount_review(question, candidates):
+    if not SIP.search(question) or required_guard(question):
+        return None
+    amounts = [c for c in candidates if c["kind"] == "amount"]
+    rates = [c for c in candidates if c["kind"] == "rate"]
+    durations = [c for c in candidates if c["kind"] == "duration"]
+    if UNDECIDED.search(question) or (len(amounts) == 1 and OTHER.search(question)):
+        return {"action": "clarify", "message": "What monthly amount would you like to contribute?"}
+    if len(amounts) > 1 and (len(rates) > 1 or len(durations) > 1):
+        return {"action": "clarify", "message": "Please enter one complete SIP scenario at a time."}
+    if len(amounts) != 2 or len(rates) != 1 or len(durations) != 1:
+        return None
+    choices = []
+    for amount, source in zip(amounts, amount_sources(question, amounts)):
+        proposed = {"action": "sip", "monthly": amount["value"],
+                    "annual_return": rates[0]["value"], "months": durations[0]["value"]}
+        parse(json.dumps(proposed))
+        choices.append({"proposed": proposed, "source": source})
+    return {"action": "choose_amount", "choices": choices}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -60,13 +92,21 @@ class Handler(BaseHTTPRequestHandler):
                 if NON_MONTHLY.search(question):
                     self.deliver(200, {"action": "outside", "message": "Please use a monthly SIP contribution."})
                     return
+                candidates = extract(question)
+                review = amount_review(question, candidates)
+                if review:
+                    self.deliver(200, review)
+                    return
                 with LOCK:
                     if ROUTER in ("base", "tuned") and router is None:
                         router = Selector(str(ADAPTER) if ROUTER == "tuned" else None)
                     route = route_question(question, router)
                 if route["action"] == "sip":
                     parse(json.dumps(route))
-                    self.deliver(200, {"action": "review", "proposed": route})
+                    amounts = [c for c in candidates if c["kind"] == "amount"]
+                    source = next((phrase for amount, phrase in zip(amounts, amount_sources(question, amounts))
+                                   if amount["value"] == route["monthly"]), None)
+                    self.deliver(200, {"action": "review", "proposed": route, "source": source})
                     return
                 if route["action"] == "clarify":
                     prompts = {

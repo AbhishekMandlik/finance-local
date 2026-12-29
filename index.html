@@ -51,11 +51,22 @@ function metrics(values) {
 let requestId = 0;
 function render(answer, id) {
   result.replaceChildren();
+  if (answer.action==='choose_amount') {
+    add(result,'p','Which amount is your monthly SIP contribution?');
+    for (const choice of answer.choices) {
+      const row=add(result,'p','');
+      const button=add(row,'button',currency.format(choice.proposed.monthly));
+      add(row,'span',' — “'+choice.source+'”');
+      button.onclick=()=>render({action:'review',...choice},id);
+    }
+    return;
+  }
   if (answer.action==='review') {
     const route=answer.proposed;
     add(result,'p','Check these inputs against your question before calculating.');
     if (route.action==='sip') {
       add(result,'p',currency.format(route.monthly)+' per month · '+route.annual_return+'% assumed annual return · '+route.months+' months');
+      if (answer.source) add(result,'p','Amount from your question: “'+answer.source+'”');
     } else {
       for (const [index,offer] of route.offers.entries()) {
         add(result,'p','Offer '+(index+1)+' · '+currency.format(offer.principal)+' principal · '+offer.annual_rate+'% annual interest · '+offer.months+' months · '+currency.format(offer.fee)+' upfront fee · '+currency.format(offer.extra)+' extra per month');
