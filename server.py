@@ -17,6 +17,9 @@ PORT = int(os.environ.get("FINANCE_PORT", "8775"))
 ADAPTER = ROOT / "candidate-adapters"
 ROUTER = os.environ.get("FINANCE_ROUTER", "parser")
 NON_MONTHLY = re.compile(r"\b(?:per week|every week|per day|every day|per quarter|every quarter|fortnightly|biweekly)\b", re.I)
+UNSET_CONTRIBUTION = re.compile(
+    r"\b(?:mine is not set yet|can['’]t tell what my own monthly amount will be)\b", re.I
+)
 LOCK = threading.Lock()
 router = None
 
@@ -36,7 +39,11 @@ def amount_review(question, candidates):
     amounts = [c for c in candidates if c["kind"] == "amount"]
     rates = [c for c in candidates if c["kind"] == "rate"]
     durations = [c for c in candidates if c["kind"] == "duration"]
-    if UNDECIDED.search(question) or (len(amounts) == 1 and OTHER.search(question)):
+    if (
+        UNDECIDED.search(question)
+        or UNSET_CONTRIBUTION.search(question)
+        or (len(amounts) == 1 and OTHER.search(question))
+    ):
         return {"action": "clarify", "message": "What monthly amount would you like to contribute?"}
     if len(amounts) > 1 and (len(rates) > 1 or len(durations) > 1):
         return {"action": "clarify", "message": "Please enter one complete SIP scenario at a time."}
