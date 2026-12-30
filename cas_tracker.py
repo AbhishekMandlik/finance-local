@@ -1,6 +1,7 @@
 """Local CAS preview, confirmation and statement-period portfolio accounting."""
 import base64
 import binascii
+import csv
 import hmac
 import io
 import json
@@ -303,6 +304,64 @@ def dashboard(statement, *, include_rows=False):
     }
 
 
+def read_benchmark_navs(content):
+    if not isinstance(content, str) or len(content) > 250_000:
+        raise ValueError("Choose one NAV CSV up to 250 KB.")
+    reader = csv.DictReader(io.StringIO(content.lstrip("\ufeff")))
+    if reader.fieldnames != ["date", "nav"]:
+        raise ValueError("The NAV CSV needs two columns: date,nav.")
+    navs = {}
+    for row in reader:
+        if set(row) != {"date", "nav"} or not row["date"] or not row["nav"]:
+            raise ValueError("Each NAV row needs one date and one NAV.")
+        day = iso_date(row["date"].strip())
+        nav = number(row["nav"].strip())
+        if nav <= 0 or day in navs:
+            raise ValueError("NAVs must be positive and dates must be unique.")
+        navs[day] = nav
+    return navs
+
+
+def benchmark_comparison(portfolio, navs):
+    """Replay external cash flows at exact dated NAVs in one hypothetical fund."""
+    if portfolio["xirr"] is None or portfolio["valuation_date"] is None:
+        return {"reason": "The statement needs reconciled cash flows and a usable dated valuation before comparison.",
+                "details": portfolio["warnings"]}
+    calculation = portfolio["calculation"]
+    inputs = [row for row in calculation["inputs"] if row["type"] != "TERMINAL_VALUE"]
+    end = portfolio["valuation_date"]
+    missing = sorted(({row["date"] for row in inputs} | {end}) - navs.keys())
+    if missing:
+        return {"reason": "An exact-date NAV is missing. No nearby or future NAV was substituted.", "details": missing}
+    units = ZERO
+    rows = []
+    flows = []
+    for row in sorted(inputs, key=lambda item: (item["date"], number(item["amount"]) > 0)):
+        day = row["date"]
+        amount = number(row["amount"])
+        change = -amount / navs[day]
+        new_units = units + change
+        if new_units < -Decimal("0.000000000000000001"):
+            return {"reason": "A withdrawal would exceed the hypothetical index holding.", "details": [day]}
+        units = max(ZERO, new_units)
+        rows.append({"date": day, "type": row["type"], "amount": str(amount),
+                     "nav": str(navs[day]), "unit_change": str(change), "units": str(units)})
+        flows.append((date.fromisoformat(day), amount))
+    terminal = units * navs[end]
+    rate = xirr([*flows, (date.fromisoformat(end), terminal)])
+    return {"valuation_date": end, "actual_value": portfolio["value"], "actual_xirr": portfolio["xirr"],
+            "index_value": money(terminal), "index_xirr": rate, "ending_nav": str(navs[end]),
+            "ending_units": str(units), "rows": rows, "excluded": calculation["excluded"]}
+
+
+DEMO_NAV_CSV = """date,nav
+2025-12-01,100
+2026-02-01,104
+2026-04-01,108
+2026-12-01,115
+"""
+
+
 def storage(db):
     db.execute("CREATE TABLE IF NOT EXISTS cas_snapshot (id INTEGER PRIMARY KEY CHECK (id = 1), data TEXT NOT NULL)")
 
@@ -314,7 +373,9 @@ def operation(payload):
     action = payload.get("operation")
     if action in ("preview", "demo"):
         if action == "demo":
-            return {"preview": dashboard(demo_statement(), include_rows=True), "demo": True}
+            portfolio = dashboard(demo_statement(), include_rows=True)
+            return {"preview": portfolio, "demo": True,
+                    "comparison": benchmark_comparison(portfolio, read_benchmark_navs(DEMO_NAV_CSV))}
         statement = parse_pdf(payload)
         token = secrets.token_urlsafe(24)
         preview = dashboard(statement, include_rows=True)
@@ -338,14 +399,19 @@ def operation(payload):
                            (json.dumps(statement, ensure_ascii=False),))
             PREVIEW = None
         return {"portfolio": dashboard(statement), "saved": True}
-    if action in ("view", "clear"):
+    if action in ("view", "clear", "compare"):
         with closing(connect()) as db, db:
             storage(db)
             if action == "clear":
                 db.execute("DELETE FROM cas_snapshot WHERE id=1")
                 return {"cleared": True}
             row = db.execute("SELECT data FROM cas_snapshot WHERE id=1").fetchone()
-        return {"portfolio": dashboard(json.loads(row[0])) if row else None}
+        portfolio = dashboard(json.loads(row[0])) if row else None
+        if action == "compare":
+            if portfolio is None:
+                raise ValueError("Save a statement before comparing it.")
+            return {"comparison": benchmark_comparison(portfolio, read_benchmark_navs(payload.get("nav_csv")))}
+        return {"portfolio": portfolio}
     raise ValueError("Unknown statement action.")
 
 

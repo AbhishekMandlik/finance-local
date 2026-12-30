@@ -313,7 +313,36 @@ function cashFlowDetails(panel, calculation, rate) {
   }
 }
 
-function drawStatement(data, token, demo=false) {
+function drawBenchmark(panel, result) {
+  panel.replaceChildren();
+  if (result.reason) {
+    add(panel,'p',result.reason);
+    for (const detail of result.details) add(panel,'p',detail);
+    return;
+  }
+  add(panel,'p','Both sides use the same external cash flows and end date. Portfolio receipts are withdrawals in the index scenario. Same-day purchases are applied before withdrawals.');
+  const methods=[
+    ['Statement value',rupees(result.actual_value),'Sum of statement valuations on '+result.valuation_date+'.'],
+    ['Index scenario value',rupees(result.index_value),result.ending_units+' ending units × ₹'+result.ending_nav+' NAV on '+result.valuation_date+'.'],
+    ['Statement XIRR',percentage(result.actual_xirr),'XIRR uses the dated external flows and the statement terminal value. The statement XIRR above opens its full audit.'],
+    ['Index scenario XIRR',percentage(result.index_xirr),result.index_xirr==null?'These inputs have no supported unique XIRR.':'XIRR uses the same signed cash flows and replaces the terminal value with the index scenario value.']
+  ];
+  for (const [label,value,method] of methods) {
+    const detail=add(panel,'details','');
+    add(detail,'summary',label+' · '+value);
+    add(detail,'p',method);
+    if (label.startsWith('Index')) {
+      const table=trackerTable(detail,['Date','Signed INR','NAV','Unit change','Units after']);
+      for (const row of result.rows) {
+        const tr=add(table,'tr','');
+        for (const field of ['date','amount','nav','unit_change','units']) add(tr,'td',row[field]);
+      }
+      if (result.excluded.length) add(detail,'p','Excluded entries are listed in the statement XIRR audit. Portfolio switches do not contribute external cash.');
+    }
+  }
+}
+
+function drawStatement(data, token, demo=false, comparison=null) {
   casResult.replaceChildren();
   if (!data) {
     add(casResult,'p','No statement portfolio saved yet.');
@@ -383,6 +412,39 @@ function drawStatement(data, token, demo=false) {
       }
     }
   }
+  if (!token) {
+    const benchmark=add(casResult,'section','');
+    add(benchmark,'h3','What if I had bought an index fund?');
+    add(benchmark,'p',demo?'Fictional NAVs for demonstration.':'Historical comparison using an exact-date NAV CSV for one share class. The file is read locally.');
+    if (!demo) {
+      add(benchmark,'p','Use date,nav columns, with one row for each external cash-flow date and the statement valuation date.');
+      const file=add(benchmark,'input','');
+      file.type='file';
+      file.accept='.csv,text/csv';
+      file.setAttribute('aria-label','Index fund history CSV');
+      const compare=add(benchmark,'button','Compare with index fund');
+      compare.type='button';
+      compare.onclick=async()=>{
+        if (!file.files[0] || file.files[0].size>250000) {
+          add(output,'p','Choose a NAV CSV up to 250 KB.');
+          return;
+        }
+        compare.disabled=true;
+        try {
+          const answer=await casCall({operation:'compare',nav_csv:await file.files[0].text()});
+          drawBenchmark(output,answer.comparison);
+        } catch(error) {
+          output.replaceChildren();
+          add(output,'p',error.message);
+        } finally {
+          compare.disabled=false;
+        }
+      };
+    }
+    const output=add(benchmark,'div','');
+    output.setAttribute('aria-live','polite');
+    if (comparison) drawBenchmark(output,comparison);
+  }
   const actions=add(casResult,'div','');
   actions.className='tracker-tools';
   if (token) {
@@ -408,7 +470,7 @@ async function updateStatement(data, message='') {
     let answer=await casCall(data);
     if (data.operation==='discard') answer=await casCall({operation:'view'});
     casPreview=Boolean(answer.token);
-    drawStatement(answer.preview??answer.portfolio,answer.token,answer.demo);
+    drawStatement(answer.preview??answer.portfolio,answer.token,answer.demo,answer.comparison);
     casStatus.textContent=message;
   } catch(error) {
     casStatus.textContent=error.message;

@@ -149,3 +149,7 @@ The import flow has been tested with a fictional CAMS-format statement. For a re
 After confirmation, inspect the `cas_snapshot` table locally for PAN, email, phone and folio numbers, including in scheme labels. The importer reads the PDF from memory and omits transaction descriptions. Keep the statement and any notes containing personal details outside the repository. Verify CAMS and KFintech separately before sharing the app.
 
 Click a statement metric to see its source and calculation. XIRR opens the signed, dated inputs, terminal value, and exclusions. When a supported result is available, download the input CSV and pass the Amount and Date columns to your spreadsheet's XIRR function. A withheld result displays its reason in the same panel. The [fictional public demo](https://abhishekmandlik.github.io/finance/demo.html) uses precomputed figures and has no upload form.
+
+### Compare a saved statement with an index fund
+
+Under the saved statement, supply one index fund share class's NAV history as a CSV with `date,nav` headers. Exact NAV dates are required for each external cash flow and the statement valuation. Purchases buy hypothetical units at the supplied NAV, and receipts withdraw the same amount. Same-day purchases are applied before withdrawals. Switches stay internal to the portfolio. Missing NAVs or withdrawals beyond available hypothetical units withhold the result. The NAV CSV is processed locally for the comparison and does not replace or update the saved statement. The public example uses fictional NAVs.

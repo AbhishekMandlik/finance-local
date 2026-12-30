@@ -82,3 +82,25 @@ class StatementTests(unittest.TestCase):
         self.assertIsNone(incomplete["xirr"])
         self.assertTrue(incomplete["calculation"]["reasons"])
         self.assertFalse(any(row["type"] == "TERMINAL_VALUE" for row in incomplete["calculation"]["inputs"]))
+
+    def test_index_comparison_replays_only_external_flows(self):
+        portfolio = cas_tracker.dashboard(cas_tracker.demo_statement())
+        navs = cas_tracker.read_benchmark_navs(cas_tracker.DEMO_NAV_CSV)
+        result = cas_tracker.benchmark_comparison(portfolio, navs)
+        self.assertEqual(result["valuation_date"], "2026-12-01")
+        self.assertEqual(result["actual_value"], 28450)
+        self.assertAlmostEqual(result["index_value"], (20000/100 + 6000/104 - 3100/108)*115, places=2)
+        self.assertAlmostEqual(result["index_xirr"], 0.14996344, places=6)
+        self.assertEqual([row["type"] for row in result["rows"]], ["PURCHASE_SIP", "PURCHASE", "REDEMPTION"])
+        del navs["2026-04-01"]
+        missing = cas_tracker.benchmark_comparison(portfolio, navs)
+        self.assertEqual(missing["details"], ["2026-04-01"])
+        navs["2026-04-01"] = cas_tracker.Decimal("1")
+        insufficient = cas_tracker.benchmark_comparison(portfolio, navs)
+        self.assertIn("withdrawal", insufficient["reason"])
+        self.assertNotIn("index_value", insufficient)
+
+    def test_index_csv_rejects_duplicate_dates_and_nonpositive_navs(self):
+        for csv in ("date,nav\n2025-01-01,0", "date,nav\n2025-01-01,2\n2025-01-01,3"):
+            with self.assertRaises(ValueError):
+                cas_tracker.read_benchmark_navs(csv)
