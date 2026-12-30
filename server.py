@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+import cas_tracker
 from ambiguity_rules import OTHER, UNDECIDED
 from bond_calculator import calculate_bond
 from candidates import SIP, TYPES, extract, required_guard
@@ -21,7 +22,8 @@ ROOT = Path(__file__).resolve().parent
 os.environ.setdefault("HF_HOME", str(ROOT / ".cache"))
 PORT = int(os.environ.get("FINANCE_PORT", "8775"))
 ADAPTER = ROOT / "candidate-adapters"
-ROUTER = os.environ.get("FINANCE_ROUTER", "parser")
+CHAT_ENABLED = os.environ.get("FINANCE_CHAT_ENABLED", "1") == "1"
+ROUTER = os.environ.get("FINANCE_ROUTER", "parser") if CHAT_ENABLED else "parser"
 CHAT_MODEL = os.environ.get("FINANCE_CHAT_MODEL", MODEL)
 CHAT_ADAPTER = ANSWER_ADAPTER if CHAT_MODEL == MODEL and os.environ.get("FINANCE_CHAT_TUNED", "0") == "1" else None
 NON_MONTHLY = re.compile(r"\b(?:per week|every week|per day|every day|per quarter|every quarter|fortnightly|biweekly)\b", re.I)
@@ -62,6 +64,8 @@ chat = None
 
 def explain(question, tool_only=False, check_tool=True, recent_chat=()):
     global chat
+    if not CHAT_ENABLED:
+        return None if tool_only else {"action": "outside", "message": "Chat is disabled. The calculators and trackers are available."}
     with LOCK:
         candidates = projection_inputs(question) if check_tool else None
         if tool_only and candidates is None:
@@ -134,6 +138,9 @@ def tracker_answer(question, recent_chat=()):
         return result
     if not result["schemes"]:
         result["message"] = "Add or import your SIP contributions in the tracker first."
+        return result
+    if not CHAT_ENABLED:
+        result["message"] = "See the Python tracker figures below."
         return result
     try:
         with LOCK:
@@ -236,14 +243,14 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         global router
         host = self.headers.get("Host")
-        if (self.path not in ("/api/sip", "/api/ask", "/api/confirm", "/api/stock", "/api/bond", "/api/feedback", "/api/tracker")
+        if (self.path not in ("/api/sip", "/api/ask", "/api/confirm", "/api/stock", "/api/bond", "/api/feedback", "/api/tracker", "/api/cas")
                 or host not in {f"127.0.0.1:{PORT}", f"localhost:{PORT}"}
                 or self.headers.get("Origin") not in {None, f"http://{host}"}):
             self.deliver(403, {"error": "This endpoint accepts localhost requests only."})
             return
         try:
             size = int(self.headers.get("Content-Length", "0"))
-            limit = {"/api/feedback": 98_304, "/api/ask": 98_304, "/api/tracker": 1_048_576}.get(self.path, 8192)
+            limit = {"/api/feedback": 98_304, "/api/ask": 98_304, "/api/tracker": 1_048_576, "/api/cas": cas_tracker.MAX_REQUEST}.get(self.path, 8192)
             if not 0 < size <= limit or self.headers.get_content_type() != "application/json":
                 raise ValueError("Invalid request size or format.")
             payload = json.loads(self.rfile.read(size))
@@ -254,6 +261,14 @@ class Handler(BaseHTTPRequestHandler):
                     self.deliver(503, {"error": "Could not save feedback locally."})
                     return
                 self.deliver(201, {"saved": True})
+                return
+            if self.path == "/api/cas":
+                try:
+                    self.deliver(200, cas_tracker.operation(payload))
+                except ValueError as error:
+                    self.deliver(422, {"error": str(error)})
+                except (OSError, sip_tracker.sqlite3.Error):
+                    self.deliver(503, {"error": "Could not access the local statement portfolio."})
                 return
             if self.path == "/api/tracker":
                 try:

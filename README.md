@@ -125,3 +125,27 @@ Each tracker reply gets the current portfolio and per-scheme facts, including us
 The tracker and SIP calculator check currency-marked figures in Qwen explanations against their Python results and the latest question. When a figure is unsupported, the app displays the tool card without the generated explanation. This check covers recognized rupee text, not plain unmarked numbers, scaled terms such as lakh, or whether a valid amount was used with the correct label.
 
 For a two-week trial, record your own SIPs locally, use the tracker as you normally would, and click **Bad answer** when a reply misses your intent or misuses data. Once during the trial, compare the value against a statement using the same scheme, units and NAV date. Compare XIRR only when the cash-flow dates and terminal valuation match. Keep real statements, transactions, and feedback local. The benchmark fixtures and published results are synthetic.
+
+## Import a mutual fund statement locally
+
+![Fictional PDF upload, review and saved dashboard](statement-import-demo.gif)
+
+Run the following with Python 3.11 or newer to install the optional PDF parser and start the app without Qwen:
+
+```sh
+./run.sh --setup-cas --no-chat
+```
+
+After setup, use `./run.sh --no-chat` for calculators and trackers, or `./run.sh` for the model-enabled app.
+
+Open **Import a mutual fund statement**, choose an original **detailed CAMS or KFintech CAS PDF**, and enter its password if needed. Review the detected transactions, dated valuations, and reconciliation warnings before confirming. You can try the full flow with [the fictional CAMS-format PDF](fixtures/example-cams-cas.pdf) or explore purchases, a redemption, and a paired switch using **View fictional example**.
+
+Parsing takes place on localhost. Confirmation saves one normalized snapshot in the local SQLite database and replaces any previous statement snapshot. The PDF, password, folio identifiers and investor contact fields are omitted. The statement dashboard uses the valuation printed in the PDF. It shows recorded external cash paid in and received, holdings, allocation, and XIRR where the statement provides enough reconciled history. Switch legs are treated as internal for portfolio XIRR when the same-day amounts offset. Coverage gaps, unreconciled transactions, and unsupported XIRR cases are flagged. Statement holdings have their own dashboard, separate from the manual tracker and its AMFI refresh.
+
+### Verify a real statement on your Mac
+
+The import flow has been tested with a fictional CAMS-format statement. For a real statement, open the original PDF from your Mac, preview it, and compare each scheme's closing units and printed valuation on its stated date. Add purchases and redemption proceeds from the recorded transactions and compare them separately. Check the switch legs separately from those external cash flows. Compare XIRR only against a reference using identical dated cash flows and the same terminal value and date. Any missing transaction history or reconciliation warning should be resolved before relying on the return.
+
+After confirmation, inspect the `cas_snapshot` table locally for PAN, email, phone and folio numbers, including in scheme labels. The importer reads the PDF from memory and omits transaction descriptions. Keep the statement and any notes containing personal details outside the repository. Verify CAMS and KFintech separately before sharing the app.
+
+Click a statement metric to see its source and calculation. XIRR opens the signed, dated inputs, terminal value, and exclusions. When a supported result is available, download the input CSV and pass the Amount and Date columns to your spreadsheet's XIRR function. A withheld result displays its reason in the same panel. The [fictional public demo](https://abhishekmandlik.github.io/finance/demo.html) uses precomputed figures and has no upload form.

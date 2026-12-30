@@ -37,6 +37,20 @@ dt{font-size:13px;color:#41584e}dd{font-size:22px;font-weight:680;margin:0;overf
 <label>Coupon payments to maturity<input type="number" name="periods" min="1" max="600" step="1" value="10" required></label>
 </div><button>Calculate bond yield</button></form>
 </details></section>
+<section class="stock" id="statement-portfolio">
+<details id="cas-panel"><summary>Import a mutual fund statement</summary>
+<p>Use the original detailed CAMS or KFintech PDF. Parsing runs on this computer. Saving replaces the previous statement snapshot and is separate from the manual SIP ledger.</p>
+<form id="cas-upload" data-tracker>
+<label id="cas-drop">Statement PDF · choose or drop a file<input name="pdf" type="file" accept="application/pdf,.pdf" required></label>
+<label>PDF password, if required<input name="password" type="password" autocomplete="off" maxlength="256"></label>
+<button type="submit">Preview statement</button>
+</form>
+<div class="tracker-tools">
+<button type="button" id="cas-demo">View fictional example</button>
+<button type="button" id="cas-saved">View saved statement</button>
+</div>
+<p id="cas-status" aria-live="polite"></p><div id="cas-result" class="tracker-output" aria-live="polite"></div>
+</details></section>
 <section class="stock" id="sip-tracker"><details id="tracker-panel"><summary>My SIP tracker</summary>
 <p>Track mutual fund purchases by scheme code. The ledger stays on this Mac.</p>
 <form id="tracker-entry" data-tracker><div class="stock-fields">
@@ -238,6 +252,215 @@ async function updateTracker(data, success='') {
     if (id===trackerRequest) trackerStatus.textContent=error.message;
   }
 }
+
+const casForm=document.getElementById('cas-upload');
+const casResult=document.getElementById('cas-result');
+const casStatus=document.getElementById('cas-status');
+const casPanel=document.getElementById('cas-panel');
+const casDrop=document.getElementById('cas-drop');
+let casBusy=false;
+let casPreview=false;
+let casLoaded=false;
+
+async function casCall(data) {
+  const response=await fetch('/api/cas',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify(data),cache:'no-store'});
+  const answer=await response.json();
+  if (!response.ok) throw Error(answer.error);
+  return answer;
+}
+
+function calculationButton(parent, label, panel, render) {
+  const button=add(parent,'button',label);
+  button.type='button';
+  button.setAttribute('aria-label',label+' — show calculation');
+  button.onclick=()=>{
+    panel.replaceChildren();
+    render(panel);
+    panel.focus();
+  };
+}
+
+function cashFlowDetails(panel, calculation, rate) {
+  add(panel,'h4',rate==null?'Why XIRR is unavailable':'Annualized XIRR calculation');
+  add(panel,'p','XIRR finds the annual rate that makes the present value of these dated cash flows zero, using a 365-day year.');
+  for (const reason of calculation.reasons) add(panel,'p',reason);
+  const table=trackerTable(panel,['Date','Entry','Signed INR']);
+  for (const row of calculation.inputs) {
+    const tr=add(table,'tr','');
+    for (const value of [row.date,row.type.replaceAll('_',' '),row.amount]) add(tr,'td',value);
+  }
+  if (calculation.excluded.length) {
+    add(panel,'h4','Excluded entries');
+    const excluded=trackerTable(panel,['Date','Entry','Amount','Reason']);
+    for (const row of calculation.excluded) {
+      const tr=add(excluded,'tr','');
+      for (const value of [row.date,row.type.replaceAll('_',' '),row.amount??'—',row.reason]) add(tr,'td',value);
+    }
+  }
+  if (rate!=null) {
+    const csv=add(panel,'button','Download XIRR input CSV');
+    csv.type='button';
+    csv.onclick=()=>{
+      const lines=calculation.inputs.map(row=>[row.date,row.amount,row.type].join(','));
+      const url=URL.createObjectURL(new Blob([['Date,Amount_INR,Entry',...lines].join('\r\n')],{type:'text/csv'}));
+      const link=document.createElement('a');
+      link.href=url;
+      link.download='xirr-inputs.csv';
+      link.click();
+      setTimeout(()=>URL.revokeObjectURL(url),1000);
+    };
+  }
+}
+
+function drawStatement(data, token, demo=false) {
+  casResult.replaceChildren();
+  if (!data) {
+    add(casResult,'p','No statement portfolio saved yet.');
+    return;
+  }
+  add(casResult,'h3',demo?'Fictional statement':token?'Review before saving':'Saved statement portfolio');
+  add(casResult,'p',data.issuer+' · '+data.start+' to '+data.end);
+  const summary=add(casResult,'dl','');
+  const audit=document.createElement('section');
+  audit.tabIndex=-1;
+  for (const [label,value,explanation] of [
+    ['Recorded cash invested',rupees(data.invested),'Sum of external purchase cash paid during the statement period.'],
+    ['Recorded cash received',rupees(data.withdrawn),'Sum of external redemption proceeds and cash distributions recorded in the statement.'],
+    ['Statement value',rupees(data.value),'Sum of the printed closing valuations for holdings on a common date.'],
+    ['Annualized XIRR',percentage(data.xirr),null]
+  ]) {
+    const metric=add(summary,'div','');
+    add(metric,'dt',label);
+    calculationButton(add(metric,'dd',''),value,audit,panel=>{
+      if (!explanation) return cashFlowDetails(panel,data.calculation,data.xirr);
+      add(panel,'h4',label);
+      add(panel,'p',explanation);
+      if (label==='Statement value') {
+        for (const fund of data.funds) add(panel,'p',fund.name+' · '+rupees(fund.value)+' · '+(fund.valuation_date??'date unavailable'));
+        if (data.value==null) for (const reason of data.warnings) add(panel,'p',reason);
+      } else {
+        const sign=label==='Recorded cash invested'?-1:1;
+        for (const row of data.calculation.inputs.filter(row=>row.type!=='TERMINAL_VALUE' && Math.sign(Number(row.amount))===sign)) {
+          add(panel,'p',row.date+' · '+row.type.replaceAll('_',' ')+' · '+rupees(Math.abs(Number(row.amount))));
+        }
+      }
+    });
+  }
+  casResult.append(audit);
+  if (data.valuation_date) add(casResult,'p','Statement value as of '+data.valuation_date);
+  add(casResult,'p','Figures cover this statement period. Valuations are dated snapshots.');
+  if (data.warnings.length) {
+    const warnings=add(casResult,'ul','');
+    for (const warning of data.warnings) add(warnings,'li',warning);
+  }
+  const list=trackerTable(casResult,['Fund','Closing units','Value','NAV date','Allocation','XIRR','Records','Review']);
+  for (const fund of data.funds) {
+    const row=add(list,'tr','');
+    const review=fund.warnings.join(' ');
+    add(row,'td',fund.name);
+    for (const [value,explanation] of [
+      [fund.units,'Printed closing units. Opening units: '+fund.opening_units+'.'],
+      [rupees(fund.value),'Printed closing value on '+(fund.valuation_date??'an unavailable date')+'.'],
+      [fund.valuation_date??'—','Valuation date printed on the statement.'],
+      [gainPercent(fund.allocation_percent),'Fund value divided by the total value on the common valuation date.'],
+      [percentage(fund.xirr),null],
+      [fund.transaction_count,'Number of normalized transactions recorded for this holding.']
+    ]) calculationButton(add(row,'td',''),String(value),audit,panel=>{
+      add(panel,'h4',fund.name);
+      if (explanation) add(panel,'p',explanation);
+      else cashFlowDetails(panel,fund.calculation,fund.xirr);
+    });
+    add(row,'td',review||'—');
+    if (fund.transactions?.length) {
+      const detail=add(casResult,'details','');
+      add(detail,'summary',fund.name+' · transactions');
+      const entries=trackerTable(detail,['Date','Type','Amount','Unit change']);
+      for (const transaction of fund.transactions) {
+        const item=add(entries,'tr','');
+        for (const value of [transaction.date,transaction.type.replaceAll('_',' '),
+          rupees(transaction.amount),transaction.units]) add(item,'td',value);
+      }
+    }
+  }
+  const actions=add(casResult,'div','');
+  actions.className='tracker-tools';
+  if (token) {
+    const save=add(actions,'button','Confirm and save statement');
+    save.onclick=()=>updateStatement({operation:'confirm',token},'Saved on this computer.');
+    const discard=add(actions,'button','Discard preview');
+    discard.onclick=()=>updateStatement({operation:'discard'},'Preview discarded.');
+  } else if (!demo) {
+    const remove=add(actions,'button','Remove saved statement');
+    remove.onclick=()=>{
+      if (window.confirm('Remove the saved statement data from this computer?')) {
+        updateStatement({operation:'clear'},'Saved statement removed.');
+      }
+    };
+  }
+}
+
+async function updateStatement(data, message='') {
+  if (casBusy) return;
+  casBusy=true;
+  casStatus.textContent=data.operation==='preview'?'Reading PDF on this computer…':'Loading statement…';
+  try {
+    let answer=await casCall(data);
+    if (data.operation==='discard') answer=await casCall({operation:'view'});
+    casPreview=Boolean(answer.token);
+    drawStatement(answer.preview??answer.portfolio,answer.token,answer.demo);
+    casStatus.textContent=message;
+  } catch(error) {
+    casStatus.textContent=error.message;
+  } finally {
+    casBusy=false;
+  }
+}
+
+function pdfBase64(file) {
+  return new Promise((resolve,reject)=>{
+    const reader=new FileReader();
+    reader.onload=()=>resolve(reader.result.split(',')[1]);
+    reader.onerror=()=>reject(Error('Could not read the selected PDF.'));
+    reader.readAsDataURL(file);
+  });
+}
+
+casForm.onsubmit=async event=>{
+  event.preventDefault();
+  if (casBusy) return;
+  const file=casForm.elements.pdf.files[0];
+  if (!file || file.size>12*1024*1024) {
+    casStatus.textContent='Choose a PDF up to 12 MB.';
+    return;
+  }
+  const password=casForm.elements.password.value;
+  casForm.reset();
+  try {
+    await updateStatement({operation:'preview',pdf:await pdfBase64(file),password});
+  } catch(error) {
+    casStatus.textContent=error.message;
+  }
+};
+casDrop.ondragover=event=>event.preventDefault();
+casDrop.ondrop=event=>{
+  event.preventDefault();
+  if (event.dataTransfer.files.length===1) casForm.elements.pdf.files=event.dataTransfer.files;
+};
+document.getElementById('cas-demo').onclick=()=>{
+  if (!casPreview) updateStatement({operation:'demo'});
+  else casStatus.textContent='Confirm or discard your preview first.';
+};
+document.getElementById('cas-saved').onclick=()=>{
+  if (!casPreview) updateStatement({operation:'view'});
+  else casStatus.textContent='Confirm or discard your preview first.';
+};
+casPanel.addEventListener('toggle',()=>{
+  if (casPanel.open && !casLoaded) {
+    casLoaded=true;
+    updateStatement({operation:'view'});
+  }
+});
 
 trackerPanel.addEventListener('toggle',()=>{
   if (trackerPanel.open && !trackerRequest) updateTracker({operation:'view'});
