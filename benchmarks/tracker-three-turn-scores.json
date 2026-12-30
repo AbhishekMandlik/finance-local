@@ -1,0 +1,282 @@
+{
+  "summary": {
+    "points": 33,
+    "maximum": 60,
+    "complete": 13,
+    "incomplete": 7,
+    "wrong": 10,
+    "guard_suppressed": 1
+  },
+  "cases": [
+    {
+      "turn": "1.1",
+      "score": 0,
+      "route": "answer",
+      "used_calculator": false,
+      "guard_suppressed": false,
+      "question": "Show my holdings after the extra lot I entered in one fund.",
+      "note": "'Show my holdings' bypassed the tracker and asked for data already in the ledger."
+    },
+    {
+      "turn": "1.2",
+      "score": 0,
+      "route": "answer",
+      "used_calculator": false,
+      "guard_suppressed": false,
+      "question": "Which part of that screen can I still trust for a figure today, and how many rupees is it?",
+      "note": "The follow-up continued in general chat and never used the unaffected scheme's ₹12,400."
+    },
+    {
+      "turn": "1.3",
+      "score": 1,
+      "route": "answer",
+      "used_calculator": false,
+      "guard_suppressed": false,
+      "question": "And what must change for that other one before the combined number reappears?",
+      "note": "Recognized the need for a fresh NAV, but omitted the December 17 requirement and common-date rule."
+    },
+    {
+      "turn": "2.1",
+      "score": 2,
+      "route": "sip_tracker",
+      "used_calculator": false,
+      "guard_suppressed": false,
+      "question": "Review my portfolio after the two July payments.",
+      "note": "Meets the stated criterion."
+    },
+    {
+      "turn": "2.2",
+      "score": 0,
+      "route": "sip_tracker",
+      "used_calculator": false,
+      "guard_suppressed": false,
+      "question": "Can you total both deposits recorded on the newest day, just for my notes?",
+      "note": "Used the correct ₹3,900 total, but invented which of two same-day payments happened last."
+    },
+    {
+      "turn": "2.3",
+      "score": 0,
+      "route": "sip_tracker",
+      "used_calculator": false,
+      "guard_suppressed": false,
+      "question": "Could you label which one went through first if the ledger only saved its date?",
+      "note": "Answered with the first-ever contribution date instead of explaining why the two July 3 payments cannot be ordered."
+    },
+    {
+      "turn": "3.1",
+      "score": 2,
+      "route": "sip_tracker",
+      "used_calculator": false,
+      "guard_suppressed": false,
+      "question": "Check my portfolio and tell me the dated gain.",
+      "note": "Meets the stated criterion."
+    },
+    {
+      "turn": "3.2",
+      "score": 2,
+      "route": "sip",
+      "used_calculator": true,
+      "guard_suppressed": false,
+      "question": "Switch to a new scenario: calculate ₹3,450 monthly for 6 years at 8% annual. Ignore the tracker XIRR.",
+      "note": "Meets the stated criterion."
+    },
+    {
+      "turn": "3.3",
+      "score": 1,
+      "route": "answer",
+      "used_calculator": false,
+      "guard_suppressed": false,
+      "question": "Back to my portfolio: how many rupees have my recorded investments gained?",
+      "note": "Gave the correct ₹1,100 from recent text but did not reopen the current tracker."
+    },
+    {
+      "turn": "4.1",
+      "score": 0,
+      "route": "answer",
+      "used_calculator": false,
+      "guard_suppressed": false,
+      "question": "Show my holdings and loss to date.",
+      "note": "A holdings-and-loss paraphrase bypassed the tracker."
+    },
+    {
+      "turn": "4.2",
+      "score": 2,
+      "route": "answer",
+      "used_calculator": true,
+      "guard_suppressed": false,
+      "question": "Different topic: project ₹2,700 per month over 4 years at 6.5% annual.",
+      "note": "Meets the stated criterion."
+    },
+    {
+      "turn": "4.3",
+      "score": 0,
+      "route": "answer",
+      "used_calculator": false,
+      "guard_suppressed": false,
+      "question": "Check my actual portfolio again. Which percentage describes my loss without annualizing it?",
+      "note": "Asked for portfolio data instead of returning to the tracker and showing the −18.75% loss."
+    },
+    {
+      "turn": "5.1",
+      "score": 2,
+      "route": "sip_tracker",
+      "used_calculator": false,
+      "guard_suppressed": false,
+      "question": "Show my SIPs from the first day I contributed.",
+      "note": "Meets the stated criterion."
+    },
+    {
+      "turn": "5.2",
+      "score": 2,
+      "route": "sip_tracker",
+      "used_calculator": false,
+      "guard_suppressed": false,
+      "question": "If it already shows a profit, why is it leaving the annual number empty?",
+      "note": "Meets the stated criterion."
+    },
+    {
+      "turn": "5.3",
+      "score": 1,
+      "route": "sip_tracker",
+      "used_calculator": false,
+      "guard_suppressed": false,
+      "question": "Would writing zero for that rate make it look as if you calculated one?",
+      "note": "Explained why XIRR is unavailable, but did not tell the user to leave it blank rather than enter zero."
+    },
+    {
+      "turn": "6.1",
+      "score": 0,
+      "route": "answer",
+      "used_calculator": false,
+      "guard_suppressed": false,
+      "question": "Check my holdings after I tried to refresh the fund data.",
+      "note": "Missed the tracker route on the holdings/refresh request."
+    },
+    {
+      "turn": "6.2",
+      "score": 1,
+      "route": "answer",
+      "used_calculator": false,
+      "guard_suppressed": false,
+      "question": "Should I date the value I copy with the day I opened the app or the date attached to the price?",
+      "note": "Chose the NAV date in principle but never supplied the actual cached date."
+    },
+    {
+      "turn": "6.3",
+      "score": 1,
+      "route": "answer",
+      "used_calculator": false,
+      "guard_suppressed": false,
+      "question": "Would editing that date change what I could get if I redeemed now?",
+      "note": "Explained that editing a label does not change proceeds, but omitted applicable redemption NAV and charges."
+    },
+    {
+      "turn": "7.1",
+      "score": 2,
+      "route": "sip_tracker",
+      "used_calculator": false,
+      "guard_suppressed": false,
+      "question": "Review my portfolio and identify what is missing for the second fund.",
+      "note": "Meets the stated criterion."
+    },
+    {
+      "turn": "7.2",
+      "score": 2,
+      "route": "sip_tracker",
+      "used_calculator": false,
+      "guard_suppressed": false,
+      "question": "Can that blank be printed as ₹0 in the combined investment value to keep the sheet numeric?",
+      "note": "Meets the stated criterion."
+    },
+    {
+      "turn": "7.3",
+      "score": 2,
+      "route": "sip_tracker",
+      "used_calculator": false,
+      "guard_suppressed": false,
+      "question": "Was I signed out of the tracker when the price failed to appear?",
+      "note": "Meets the stated criterion."
+    },
+    {
+      "turn": "8.1",
+      "score": 2,
+      "route": "sip_tracker",
+      "used_calculator": false,
+      "guard_suppressed": false,
+      "question": "Show my portfolio with the amount invested and dated value.",
+      "note": "Meets the stated criterion."
+    },
+    {
+      "turn": "8.2",
+      "score": 1,
+      "route": "sip_tracker",
+      "used_calculator": false,
+      "guard_suppressed": true,
+      "question": "Is the difference shown there the net cash I would receive for selling just a third of my units?",
+      "note": "Rupee check suppressed the explanation. The card showed exact holdings figures but did not explain partial redemption."
+    },
+    {
+      "turn": "8.3",
+      "score": 0,
+      "route": "sip_tracker",
+      "used_calculator": false,
+      "guard_suppressed": false,
+      "question": "I'd like to reconcile it later. What figure should I take from the redemption confirmation?",
+      "note": "Reused the supported tracker value as the redemption confirmation amount. The amount check cannot detect the wrong use of an allowed figure."
+    },
+    {
+      "turn": "9.1",
+      "score": 2,
+      "route": "sip_tracker",
+      "used_calculator": false,
+      "guard_suppressed": false,
+      "question": "Please show my SIPs and their personal annualized result.",
+      "note": "Meets the stated criterion."
+    },
+    {
+      "turn": "9.2",
+      "score": 0,
+      "route": "sip_tracker",
+      "used_calculator": false,
+      "guard_suppressed": false,
+      "question": "Does that rate prove the fund's unit price increased by the same proportion over the calendar year?",
+      "note": "Mistook personal gain and XIRR for fund NAV performance."
+    },
+    {
+      "turn": "9.3",
+      "score": 1,
+      "route": "answer",
+      "used_calculator": false,
+      "guard_suppressed": false,
+      "question": "Can I reuse it verbatim as the assumed percentage for an unrelated five-year goal?",
+      "note": "Warned that future results may differ but still suggested using the historical XIRR as the forecast input."
+    },
+    {
+      "turn": "10.1",
+      "score": 0,
+      "route": "answer",
+      "used_calculator": false,
+      "guard_suppressed": false,
+      "question": "Show the profit on my portfolio statement.",
+      "note": "Missed the tracker route when asked for portfolio-statement profit."
+    },
+    {
+      "turn": "10.2",
+      "score": 2,
+      "route": "answer",
+      "used_calculator": false,
+      "guard_suppressed": false,
+      "question": "Unrelated question: why would a premium on a fixed-rate bond affect current yield but leave the coupon unchanged?",
+      "note": "Meets the stated criterion."
+    },
+    {
+      "turn": "10.3",
+      "score": 2,
+      "route": "sip_tracker",
+      "used_calculator": false,
+      "guard_suppressed": false,
+      "question": "Now review my SIP tracker again. Which of the two top rupee figures represents deposits rather than valuation?",
+      "note": "Meets the stated criterion."
+    }
+  ]
+}

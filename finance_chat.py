@@ -1,6 +1,7 @@
 """Grounded local answers for finance questions outside the calculator path."""
 import json
 import re
+from decimal import Decimal
 from pathlib import Path
 
 from ambiguity_screen import encode_label, render_prompt
@@ -76,6 +77,112 @@ def asks_for_explanation(question):
     return bool(CONCEPT.search(question) and not CALCULATION.search(question))
 
 
+TRACKER_SYSTEM = """You explain Finance Local's mutual fund tracker in India.
+Answer the user's actual question in two to four plain sentences. Use the current tracker report as the evidence for this portfolio; earlier chat only helps resolve what the user is referring to. The ledger records purchases still held, and figures are in INR. The UI already shows the exact numbers. Repeat a figure only if it helps answer the question, and preserve its unit, sign and date.
+Invested is the recorded contributions. Value is units times the published NAV on the stated date, rather than a live sale quote. XIRR is an annualized money-weighted historical return based on dated contributions and ending value. Gain in rupees is value minus invested amount. Simple gain percent is that gain relative to the invested amount, with no annualization. Keep these measures distinct. Python already calculated gain_inr and simple_gain_percent; explain those fields without calculating or estimating replacement figures. The simple_gain_percent field is already a percentage, so 4.40 means 4.40%.
+Treat valuation_issue and xirr_issue as authoritative Python results. If present, explain the relevant reason and preserve the unavailable status. When the NAV predates a purchase, no value for that purchase can use that NAV; say that a NAV on or after the purchase is needed. A blank XIRR on a same-day purchase and valuation means no elapsed time; do not call it 0% even if the simple gain is zero. If other figures are missing, say they are unavailable. Use nav_download as the authoritative download status. A completed download can lack a usable NAV for one scheme. When pending is false, do not say a download is pending. A missing valuation does not establish anything about login status; do not speculate about login. A NAV date is the valuation date; the report does not give a download timestamp. Holdings and gains in this ledger are unrealized; it contains purchases and does not record redemption proceeds. Scheme metrics only describe their respective scheme. If asked about payments on the latest day, use the ledger's latest_day_total; dates without times cannot order same-day payments. Portfolio XIRR uses the combined dated cash flows and a comparable ending value. A fund's NAV change or market performance needs separate price history. The tracker does not estimate redemption costs, taxes, or future returns. Do not invent values, causes of performance or missing dates, or recommend a trade."""
+
+
+MONEY_NUMBER = r"[+−-]?\s*\d[\d,]*(?:\.\d+)?"
+RUPEE_AMOUNTS = re.compile(
+    rf"(?:₹|\bRs\.?|\bINR)\s*({MONEY_NUMBER})|(?<![\w.,])({MONEY_NUMBER})\s*(?:INR\b|rupees?\b)",
+    re.I,
+)
+
+
+def rupee_amounts(text):
+    return {
+        abs(Decimal(re.sub(r"[,\s]", "", first or second).replace("−", "-")))
+        for first, second in RUPEE_AMOUNTS.findall(text)
+    }
+
+
+def unsupported_rupees(reply, tool_text, user_text):
+    return rupee_amounts(reply) - rupee_amounts(tool_text) - rupee_amounts(user_text)
+
+
+def mark_rupees(facts):
+    result = dict(facts)
+    for key in ("invested", "value", "gain_inr", "latest_day_total", "monthly",
+                "total_contributed", "projected_value", "projected_gain_or_loss"):
+        if key in result and result[key] is not None:
+            result[key] = f"₹{result[key]:,.2f}"
+    if "nav" in result:
+        result["nav"] = f"₹{result['nav']}"
+    if "latest_day_amounts" in result:
+        result["latest_day_amounts"] = [f"₹{amount:,.2f}" for amount in result["latest_day_amounts"]]
+    return result
+
+
+def tracker_facts(report):
+    fields = (
+        "invested", "value", "gain_inr", "simple_gain_percent", "nav_date", "note",
+        "nav_status", "valuation_issue", "xirr_issue", "nav_download", "contribution_summary",
+    )
+    evidence = {key: report[key] for key in fields if key in report}
+    if report.get("xirr") is not None:
+        evidence["annualized_xirr_percent"] = round(report["xirr"] * 100, 2)
+    if "schemes" in report:
+        evidence["schemes"] = [
+            {**{key: scheme[key] for key in (
+                "name", "scheme_code", "units", "nav", "invested", "value", "gain_inr",
+                "simple_gain_percent", "nav_date", "valuation_issue", "xirr_issue",
+            ) if key in scheme},
+             "annualized_xirr_percent": round(scheme["xirr"] * 100, 2) if scheme.get("xirr") is not None else None}
+            for scheme in report["schemes"]
+        ]
+    if "contribution_summary" in evidence:
+        evidence["contribution_summary"] = mark_rupees(evidence["contribution_summary"])
+    if "schemes" in evidence:
+        evidence["schemes"] = [mark_rupees(scheme) for scheme in evidence["schemes"]]
+    return mark_rupees(evidence)
+
+
+def tracker_messages(question, report, recent_chat=()):
+    evidence = tracker_facts(report)
+    history = [
+        {key: turn[key][:500] for key in ("question", "reply")}
+        for turn in recent_chat[-2:]
+    ]
+    payload = {"question": question, "tracker": evidence}
+    if history:
+        payload["earlier_chat"] = history
+    return [
+        {"role": "system", "content": TRACKER_SYSTEM},
+        {"role": "user", "content": json.dumps(payload, ensure_ascii=False)},
+    ]
+
+
+def answer_messages(question, projection=None, recent_chat=()):
+    messages = messages_for(question)
+    if projection is not None:
+        messages[0]["content"] += (
+            "\n\nThe server already ran sip_projection. Explain what the result means "
+            "and address the rest of the question. Do not restate numeric results; "
+            "the app displays the exact figures separately. Calculator output: "
+            + json.dumps(projection, ensure_ascii=False)
+        )
+    else:
+        messages[0]["content"] += (
+            "\n\nIf asked for a SIP projection without calculator results, ask for "
+            "any missing inputs or direct the user to the calculator. Do not estimate it yourself."
+        )
+    if recent_chat:
+        messages[0]["content"] += (
+            "\n\nUse earlier turns to resolve references in the current question. "
+            "Earlier replies can be mistaken. Use the current question and supplied tool results "
+            "for numbers, and say when a fresh calculation or data is needed."
+        )
+        history = []
+        for turn in recent_chat:
+            history.extend([
+                {"role": "user", "content": turn["question"]},
+                {"role": "assistant", "content": turn["reply"]},
+            ])
+        messages[1:1] = history
+    return messages
+
+
 class FinanceChat:
     def __init__(self, adapter=ADAPTER, model_id=MODEL):
         from mlx_lm import load
@@ -116,50 +223,24 @@ class FinanceChat:
         except (ValueError, TypeError, KeyError):
             return None
 
-    def explain_tracker(self, question, report):
-        evidence = {key: report[key] for key in ("invested", "value", "nav_date", "note") if key in report}
-        if report.get("xirr") is not None:
-            evidence["annualized_xirr_percent"] = round(report["xirr"] * 100, 2)
-        response = self.generate([
-            {"role": "system", "content": SYSTEM + " Explain this personal SIP tracker result in two "
-             "short sentences. The app displays the exact figures. XIRR is annualized, and does not "
-             "predict future returns. If a combined value is missing, explain why. Do not give a forecast."},
-            {"role": "user", "content": json.dumps({"question": question, "tracker": evidence})},
-        ], 140)
+    def explain_tracker(self, question, report, recent_chat=()):
+        response = self.generate(tracker_messages(question, report, recent_chat), 140)
         if not response:
             raise RuntimeError("Empty tracker explanation.")
         return response
 
     def answer(self, question, projection=None, recent_chat=()):
-        messages = messages_for(question)
-        if projection is not None:
-            messages[0]["content"] += (
-                "\n\nThe server already ran sip_projection. Explain what the result means "
-                "and address the rest of the question. Do not restate numeric results; "
-                "the app displays the exact figures separately. Calculator output: "
-                + json.dumps(projection, ensure_ascii=False)
-            )
-        else:
-            messages[0]["content"] += (
-                "\n\nIf asked for a SIP projection without calculator results, ask for "
-                "any missing inputs or direct the user to the calculator. Do not estimate it yourself."
-            )
-        if recent_chat:
-            messages[0]["content"] += (
-                "\n\nUse earlier turns to resolve references in the current question. "
-                "Earlier replies can be mistaken. Use the current question and supplied tool results "
-                "for numbers, and say when a fresh calculation or data is needed."
-            )
-            history = []
-            for turn in recent_chat:
-                history.extend([
-                    {"role": "user", "content": turn["question"]},
-                    {"role": "assistant", "content": turn["reply"]},
-                ])
-            messages[1:1] = history
+        messages = answer_messages(question, projection, recent_chat)
         answer = self.generate(messages, 320)
         if not answer:
             raise RuntimeError("The model returned an empty answer.")
+        suppressed = False
+        if projection is not None:
+            tool_text = json.dumps(mark_rupees(projection), ensure_ascii=False)
+            tool_text += " " + json.dumps(mark_rupees(projection["inputs"]), ensure_ascii=False)
+            if unsupported_rupees(answer, tool_text, question):
+                answer = "See the Python calculator result below."
+                suppressed = True
         references = reference_notes(question)
         stock_reference = any("due diligence" in title for title, _, _ in references)
         if stock_reference and re.search(r"\b(?:what|how)\b.*\b(?:check|look at|investigate)\b", question, re.I):
@@ -172,6 +253,7 @@ class FinanceChat:
         return {
             "action": "answer",
             "message": answer,
+            **({"explanation_suppressed": True} if suppressed else {}),
             **({"calculation": projection} if projection is not None else {}),
             "references": [{"title": title, "url": url} for title, url, _ in references],
         }

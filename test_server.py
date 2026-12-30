@@ -61,3 +61,52 @@ class ConversationContextTests(unittest.TestCase):
             {"role": "assistant", "content": earlier["reply"]},
             {"role": "user", "content": question},
         ])
+
+
+    def test_contextual_tracker_followup_keeps_its_route(self):
+        from server import tracker_followup
+
+        history = [{"question": "What is its value?", "reply": "The dated value is available.", "action": "sip_tracker"}]
+        self.assertTrue(tracker_followup("How much of that is profit in rupees?", history))
+        self.assertTrue(tracker_followup("What was the amount of the latest contribution?", history))
+        self.assertTrue(tracker_followup("Does that show how the fund itself performed?", history))
+        self.assertTrue(tracker_followup("Can I use that as next year's percentage?", history))
+        self.assertFalse(tracker_followup("Does that bond have a fixed coupon return?", history))
+        self.assertFalse(tracker_followup("How much of that is profit in rupees?", []))
+
+
+class ToolEvidenceTests(unittest.TestCase):
+    def test_projection_switch_uses_current_amount_and_rate(self):
+        from server import explicit_projection
+
+        question = (
+            "Switch to a new scenario: calculate ₹3,450 monthly for 6 years at 8% annual. "
+            "Ignore the tracker XIRR."
+        )
+        self.assertEqual(explicit_projection(question), {
+            "action": "sip", "monthly": 3450, "annual_return": 8, "months": 72,
+        })
+        self.assertIsNone(explicit_projection("Calculate ₹3,450 monthly for 6 years at 8% or ₹4,000."))
+        self.assertIsNone(explicit_projection("Calculate ₹3,450 monthly with my old rate."))
+
+    def test_currency_check_accepts_displayed_money_and_rejects_old_numbers(self):
+        from finance_chat import unsupported_rupees
+
+        self.assertEqual(unsupported_rupees(
+            "Old ₹9,999; current 11,500 INR; loss Rs. 2,250.00; user ₹300.",
+            "Value ₹11,500.00, gain ₹-2,250.00", "My fee was ₹300."
+        ), {9999})
+
+    def test_tracker_uses_card_when_model_gives_an_unsupported_amount(self):
+        from unittest.mock import patch
+        from server import tracker_answer
+        from sip_tracker import report
+
+        demo = report(demo=True)
+        model = Mock()
+        model.explain_tracker.return_value = "The value is ₹12,345.00."
+        with patch("server.sip_tracker.report", return_value=demo), patch("server.chat", model):
+            answer = tracker_answer("What does my portfolio show?")
+        self.assertTrue(answer["explanation_suppressed"])
+        self.assertNotIn("12,345", answer["message"])
+        self.assertEqual(answer["value"], 16588.75)

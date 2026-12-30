@@ -9,9 +9,10 @@ from pathlib import Path
 
 from ambiguity_rules import OTHER, UNDECIDED
 from bond_calculator import calculate_bond
-from candidates import SIP, extract, required_guard
+from candidates import SIP, TYPES, extract, required_guard
 from engine import MODEL, execute, parse
-from finance_chat import ADAPTER as ANSWER_ADAPTER, FinanceChat, asks_for_explanation, projection_inputs
+from finance_chat import ADAPTER as ANSWER_ADAPTER
+from finance_chat import FinanceChat, asks_for_explanation, projection_inputs, tracker_facts, unsupported_rupees
 from routing_v2 import Selector, route as route_question
 import sip_tracker
 from stock_research import FIELDS as STOCK_FIELDS, analyze as analyze_stock, from_question
@@ -77,14 +78,60 @@ TRACKER_QUESTION = re.compile(
     r"\b(?:how (?:are|is) my (?:sips?|mutual funds?|portfolio)|"
     r"(?:show|review|check|track|summarize) (?:me )?my (?:sips?|mutual funds?|portfolio)|"
     r"my (?:sip|portfolio) (?:performance|tracker|returns|xirr|holdings)|"
-    r"(?:xirr|value|returns?) (?:of|on) my (?:sips?|mutual funds?|portfolio))\b", re.I,
+    r"(?:xirr|value|returns?|(?:simple )?gain) (?:of|on|for) my (?:sips?|mutual funds?|portfolio)|"
+    r"(?:what(?:'s| is)|show) my (?:sip |portfolio )?(?:simple gain|gain in rupees))\b", re.I,
 )
 
 
-def tracker_answer(question):
+PROJECTION_REQUEST = re.compile(
+    r"\b(?:calculate|project|estimate|how much|what could|what would)\b.*"
+    r"\b(?:monthly|per month|every month|each month|sips?)\b", re.I,
+)
+NEW_TASK = re.compile(r"\b(?:new topic|unrelated|changing subjects?|switching (?:subjects?|topics?))\b", re.I)
+
+
+def explicit_projection(question):
+    """Use only a current projection clause, never old tracker figures."""
+    candidates = extract(question)
+    if any(sum(c["kind"] == kind for c in candidates) != 1 for kind in TYPES.values()):
+        return None
+    for clause in re.split(r"[.!?]\s+|[;\n]", question):
+        if not PROJECTION_REQUEST.search(clause):
+            continue
+        if projection_inputs(clause) is None:
+            continue
+        route = route_question(clause + " SIP")
+        if route["action"] == "sip":
+            return route
+    return None
+
+
+def tracker_followup(question, recent_chat):
+    if not recent_chat:
+        return False
+    previous = recent_chat[-1]
+    if previous.get("action") != "sip_tracker" and not (
+        "action" not in previous and (
+            TRACKER_QUESTION.search(previous["question"])
+            or sip_tracker.tracker_login_question(previous["question"])
+            or sip_tracker.tracker_explanation(previous["question"])
+        )
+    ):
+        return False
+    if NEW_TASK.search(question) or PROJECTION_REQUEST.search(question):
+        return False
+    return not re.search(r"\b(?:stock|bond|loan|emi|mortgage|tax)\b", question, re.I)
+
+
+def tracker_answer(question, recent_chat=()):
     global chat
     result = sip_tracker.report()
+    explanation = sip_tracker.tracker_explanation(question, result)
     result.pop("transactions")
+    if explanation:
+        result["message"] = explanation
+        result["explained_by_python"] = True
+        return result
     if not result["schemes"]:
         result["message"] = "Add or import your SIP contributions in the tracker first."
         return result
@@ -92,11 +139,16 @@ def tracker_answer(question):
         with LOCK:
             if chat is None:
                 chat = FinanceChat(adapter=CHAT_ADAPTER, model_id=CHAT_MODEL)
-            result["message"] = chat.explain_tracker(question, result)
+            reply = chat.explain_tracker(question, result, recent_chat)
+            tool_text = json.dumps(tracker_facts(result), ensure_ascii=False)
+            if unsupported_rupees(reply, tool_text, question):
+                result["message"] = "See the Python tracker figures below."
+                result["explanation_suppressed"] = True
+            else:
+                result["message"] = reply
+                result["explained_by_model"] = True
     except (RuntimeError, OSError, ImportError, ValueError):
         result["message"] = "The tracker calculated the results. The local explanation is unavailable."
-    if result.get("message") and "unavailable" not in result["message"]:
-        result["explained_by_model"] = True
     return result
 
 
@@ -236,8 +288,14 @@ class Handler(BaseHTTPRequestHandler):
                     for turn in recent_chat
                 ):
                     raise ValueError("Invalid recent chat.")
-                if TRACKER_QUESTION.search(question):
-                    self.deliver(200, tracker_answer(question))
+                if recent_chat and recent_chat[-1].get("action") == "sip_tracker":
+                    projection = explicit_projection(question)
+                    if projection is not None:
+                        self.deliver(200, execute(projection))
+                        return
+                if (TRACKER_QUESTION.search(question) or sip_tracker.tracker_login_question(question)
+                        or sip_tracker.tracker_explanation(question) or tracker_followup(question, recent_chat)):
+                    self.deliver(200, tracker_answer(question, recent_chat))
                     return
                 metrics = from_question(question)
                 if len(metrics) >= 2 and re.search(r"\b(?:stock|share|p/e|eps|roce|promoter)\b", question, re.I):

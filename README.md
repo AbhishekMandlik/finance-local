@@ -110,10 +110,18 @@ Python 3 starts the calculator and tracker. For local chat, complete the MLX-LM 
 
 Open **My SIP tracker**. Enter the date, AMFI scheme code, the amount actually invested, and allotted units. You can also import a UTF-8 CSV with the header `date,scheme_code,amount,units` and dates in YYYY-MM-DD format. Exact duplicate rows are skipped. If two legitimate purchases have identical values for all four fields, combine their amounts and units in one row. The tracker handles purchases you still hold. It does not model sales, distributions, switches, or taxes.
 
-Choose **Refresh AMFI NAVs** to update the valuation and see the NAV date. Only the public AMFI file is requested. Transactions stay in the ignored local database `artifacts/sip-tracker.sqlite3`. If AMFI is unavailable, the tracker labels cached data and shows its original NAV dates. A portfolio total is shown when every scheme has a usable NAV for the same date. XIRR uses dated contributions and the terminal market value with a 365-day year.
+Choose **Refresh AMFI NAVs** to update the valuation and see the NAV date. Only the public AMFI file is requested. Transactions stay in the ignored local database `artifacts/sip-tracker.sqlite3`. If AMFI is unavailable, the tracker labels cached data and shows its original NAV dates. Python reports whether the download completed, used the cache, failed, or was not requested. A completed download can still be missing a NAV for an individual scheme. A portfolio total is shown when every scheme has a usable NAV for the same date. XIRR uses dated contributions and the terminal market value with a 365-day year. The tracker withholds a valuation when the NAV predates a recorded purchase. If all purchases and the NAV are on the same date, it still shows the value and simple gain, with XIRR marked unavailable because no time has elapsed.
 
-Ask **“How are my SIPs doing?”** to get the tracker and a short local Qwen explanation. The exact numbers and source labels are rendered separately. **View synthetic example** is isolated from your ledger and is what the demo recording uses.
+Ask **“How are my SIPs doing?”** to get the tracker and a short local Qwen explanation. The exact numbers and source labels are rendered separately. Python answers direct questions comparing XIRR timing with simple gain or asking whether the tracker valuation is a bank payout. **View synthetic example** is isolated from your ledger and is what the demo recording uses.
 
 ## What I learned
 
 The SIP amount-selection experiment saved some follow-ups, but it also confidently chose amounts when the user had not decided. Showing the two candidates with their original phrases gave the user a quick way to resolve the ambiguity. The app now uses Python for figures and Qwen for explanations where the supporting information is available.
+
+## Tracker conversation checks
+
+Each tracker reply gets the current portfolio and per-scheme facts, including usable NAV dates, recorded units, gains, availability reasons, and a summary of the most recent contribution day. Prior chat gives context. The tracker follows the topic across turns and handles an explicit new SIP projection from the inputs in that question. Ask to return to the portfolio for the current tracker again.
+
+The tracker and SIP calculator check currency-marked figures in Qwen explanations against their Python results and the latest question. When a figure is unsupported, the app displays the tool card without the generated explanation. This check covers recognized rupee text, not plain unmarked numbers, scaled terms such as lakh, or whether a valid amount was used with the correct label.
+
+For a two-week trial, record your own SIPs locally, use the tracker as you normally would, and click **Bad answer** when a reply misses your intent or misuses data. Once during the trial, compare the value against a statement using the same scheme, units and NAV date. Compare XIRR only when the cash-flow dates and terminal valuation match. Keep real statements, transactions, and feedback local. The benchmark fixtures and published results are synthetic.

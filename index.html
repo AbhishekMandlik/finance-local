@@ -149,6 +149,9 @@ const trackerPanel=document.getElementById('tracker-panel');
 let trackerRequest=0;
 const percentage=value=>value==null?'—':new Intl.NumberFormat('en-IN',{style:'percent',maximumFractionDigits:2}).format(value);
 const rupees=value=>value==null?'—':currency.format(value);
+const gainPercent=value=>value==null?'—':new Intl.NumberFormat('en-IN',{
+  minimumFractionDigits:2,maximumFractionDigits:2
+}).format(value)+'%';
 
 async function trackerCall(data) {
   const response=await fetch('/api/tracker',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
@@ -168,19 +171,34 @@ function trackerTable(parent, headings) {
 function drawTracker(parent, answer) {
   if (answer.message) add(parent,'p',answer.message).className='answer';
   add(parent,'p',answer.nav_status);
-  if (!answer.schemes.length) return;
+  if (!answer.schemes.length) {
+    if (answer.explained_by_python) add(parent,'p','Source · Python tracker explanation').className='source-line';
+    return;
+  }
   const group=add(parent,'dl','');
-  for (const [label,value] of [['Invested',rupees(answer.invested)],['Current value',rupees(answer.value)],['Annualized XIRR',percentage(answer.xirr)]]) {
+  for (const [label,value] of [
+    ['Invested',rupees(answer.invested)], ['Current value',rupees(answer.value)],
+    ['Gain / loss',rupees(answer.gain_inr)], ['Simple gain / loss',gainPercent(answer.simple_gain_percent)],
+    ['Annualized XIRR',percentage(answer.xirr)]
+  ]) {
     const item=add(group,'div','');
     add(item,'dt',label);
     add(item,'dd',value);
   }
   if (answer.nav_date) add(parent,'p','Valued as of '+answer.nav_date);
   if (answer.note) add(parent,'p',answer.note);
-  const list=trackerTable(parent,['Scheme','Units','NAV','NAV date','Invested','Value','XIRR']);
+  if (answer.xirr_issue) add(parent,'p',answer.xirr_issue.message);
+  const list=trackerTable(parent,['Scheme','Units','NAV','NAV date','Invested','Value','Gain / loss','Simple gain / loss','XIRR']);
   for (const fund of answer.schemes) {
     const row=add(list,'tr','');
-    for (const value of [fund.name+' ('+fund.scheme_code+')',fund.units, fund.nav??'—',fund.nav_date??'—',rupees(fund.invested),rupees(fund.value),percentage(fund.xirr)]) add(row,'td',value);
+    for (const value of [fund.name+' ('+fund.scheme_code+')',fund.units, fund.nav??'—',fund.nav_date??'—',rupees(fund.invested),rupees(fund.value),rupees(fund.gain_inr),gainPercent(fund.simple_gain_percent),percentage(fund.xirr)]) add(row,'td',value);
+  }
+  const issues=answer.schemes.filter(fund=>fund.valuation_issue || fund.xirr_issue);
+  if (issues.length && answer.schemes.length>1) {
+    const notes=add(parent,'ul','');
+    for (const fund of issues) {
+      add(notes,'li',fund.name+' · '+(fund.valuation_issue || fund.xirr_issue).message);
+    }
   }
   if (answer.transactions?.length) {
     const detail=add(parent,'details','');
@@ -202,7 +220,7 @@ function drawTracker(parent, answer) {
   }
   if (answer.reference) add(parent,'a','AMFI NAV source').href=answer.reference;
   add(parent,'p',answer.demo?'Source · Python tracker and synthetic NAVs':
-    'Source · Python tracker and AMFI NAVs'+(answer.explained_by_model?' · Qwen explanation':'')).className='source-line';
+    'Source · Python tracker and AMFI NAVs'+(answer.explained_by_model?' · Qwen explanation':answer.explained_by_python?' · Python explanation':'')).className='source-line';
 }
 
 async function updateTracker(data, success='') {
@@ -247,7 +265,8 @@ document.getElementById('tracker-import').onsubmit=async event=>{
 
 function sourceLabel(answer) {
   if (answer.action==='answer') {
-    const parts=answer.calculation?['SIP calculator','Qwen explanation']:['Qwen'];
+    const parts=answer.calculation?['SIP calculator']:['Qwen'];
+    if (answer.calculation && !answer.explanation_suppressed) parts.push('Qwen explanation');
     if (answer.references?.length) parts.push('reference notes');
     if (!answer.calculation && !answer.references?.length) parts[0]='Qwen · model response';
     return parts.join(' · ');
@@ -361,7 +380,11 @@ for (const form of document.querySelectorAll('form:not([data-tracker])')) form.a
   const id = ++requestId;
   feedback.hidden=true;
   if (currentTurn?.endpoint==='ask' && currentTurn.steps.length) {
-    recentChat.push({question:currentTurn.request.question, reply:currentTurn.displayed_reply.slice(0,2500)});
+    recentChat.push({
+      question:currentTurn.request.question,
+      reply:currentTurn.displayed_reply.slice(0,2500),
+      action:currentTurn.steps.at(-1).reply.action
+    });
     if (recentChat.length>4) recentChat.shift();
   }
   currentTurn=null;
